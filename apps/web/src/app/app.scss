@@ -91,6 +91,11 @@ mat-nav-list a {
     }
   }
 
+  .purge-file-progress {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
+  }
+
   .purge-title {
     font: var(--mat-sys-body-small);
     color: var(--mat-sys-on-surface-variant);

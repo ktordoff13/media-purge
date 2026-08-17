@@ -139,7 +139,13 @@ export interface PurgeQueueState {
   done: number;
   failed: number;
   dryRun: number;
-  current: { recommendationId: number; title: string } | null;
+  current:
+    | {
+        recommendationId: number;
+        title: string;
+        fileProgress: { done: number; total: number } | null;
+      }
+    | null;
   pendingIds: number[];
   lastError: string | null;
 }

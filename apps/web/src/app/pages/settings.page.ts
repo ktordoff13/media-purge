@@ -139,7 +139,7 @@ interface EditableSource extends Partial<MediaSource> {
                   <mat-form-field appearance="outline" class="grow">
                     <mat-label>Recycle bin directory</mat-label>
                     <input matInput [(ngModel)]="g.recycleBinDir" (change)="saveGeneral()" />
-                    <mat-icon matSuffix matTooltip="Must be on the same unraid share/pool as your media for instant moves">info</mat-icon>
+                    <mat-icon matSuffix matTooltip="Should be on the same share/pool as your media. On a multi-disk unraid array this reduces but can't fully guarantee instant moves — see docs/path-mapping.md">info</mat-icon>
                   </mat-form-field>
                   <mat-form-field appearance="outline">
                     <mat-label>Retention (days)</mat-label>

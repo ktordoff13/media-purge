@@ -17,7 +17,7 @@ export class PurgeQueueService {
   readonly total = signal(0);
   readonly done = signal(0);
   readonly failed = signal(0);
-  readonly current = signal<{ recommendationId: number; title: string } | null>(null);
+  readonly current = signal<PurgeQueueState['current']>(null);
   /** Rec ids queued or in flight — pages disable those rows' actions. */
   readonly pending = signal<ReadonlySet<number>>(new Set());
   /** Bumped whenever the server finishes an item so list pages reload. */

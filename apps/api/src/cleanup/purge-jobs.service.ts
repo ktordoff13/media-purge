@@ -13,7 +13,12 @@ export interface PurgeQueueState {
   done: number;
   failed: number;
   dryRun: number;
-  current: { recommendationId: number; title: string } | null;
+  current: {
+    recommendationId: number;
+    title: string;
+    /** Per-file progress within this item, when it has more than one file. */
+    fileProgress: { done: number; total: number } | null;
+  } | null;
   /** Recommendation ids queued or in flight — the UI disables those rows. */
   pendingIds: number[];
   /** Message of the most recent failure in this batch, if any. */
@@ -36,7 +41,7 @@ export class PurgeJobsService implements OnModuleInit {
   private failed = 0;
   private dryRun = 0;
   private lastError: string | null = null;
-  private current: { recommendationId: number; title: string } | null = null;
+  private current: PurgeQueueState['current'] = null;
   private draining = false;
 
   constructor(
@@ -161,6 +166,7 @@ export class PurgeJobsService implements OnModuleInit {
         this.current = {
           recommendationId: job.recommendationId,
           title: job.title,
+          fileProgress: null,
         };
         await this.jobs.update(job.id, { status: 'processing' });
         this.logger.log(
@@ -168,7 +174,12 @@ export class PurgeJobsService implements OnModuleInit {
         );
         const started = Date.now();
         try {
-          const res = await this.cleanup.approve(job.recommendationId);
+          const res = await this.cleanup.approve(
+            job.recommendationId,
+            (done, total) => {
+              if (this.current) this.current.fileProgress = { done, total };
+            },
+          );
           if (res.dryRun) this.dryRun++;
           this.logger.log(
             `Purge job ${job.id}: done in ${Math.round((Date.now() - started) / 1000)}s — ${res.message}`,

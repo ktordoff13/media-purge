@@ -49,7 +49,14 @@
             <mat-icon>close</mat-icon>
           </button>
         </div>
-        <div class="purge-title">{{ purge.current()?.title }}</div>
+        <div class="purge-title">
+          {{ purge.current()?.title }}
+          @if (purge.current()?.fileProgress; as fp) {
+            @if (fp.total > 1) {
+              <span class="purge-file-progress">— file {{ fp.done }} of {{ fp.total }}</span>
+            }
+          }
+        </div>
         <mat-progress-bar
           mode="determinate"
           [value]="purge.total() ? (purge.done() / purge.total()) * 100 : 0"

@@ -42,6 +42,7 @@ export class CleanupService {
    */
   async approve(
     recommendationId: number,
+    onFileProgress?: (done: number, total: number) => void,
   ): Promise<{ dryRun: boolean; message: string }> {
     // The file move can take minutes across filesystems; a second approve for
     // the same recommendation meanwhile would copy the files again.
@@ -52,7 +53,7 @@ export class CleanupService {
     }
     this.approving.add(recommendationId);
     try {
-      return await this.doApprove(recommendationId);
+      return await this.doApprove(recommendationId, onFileProgress);
     } finally {
       this.approving.delete(recommendationId);
     }
@@ -62,6 +63,7 @@ export class CleanupService {
 
   private async doApprove(
     recommendationId: number,
+    onFileProgress?: (done: number, total: number) => void,
   ): Promise<{ dryRun: boolean; message: string }> {
     const rec = await this.recs.findOne({
       where: { id: recommendationId },
@@ -136,15 +138,32 @@ export class CleanupService {
     );
     await fs.mkdir(dir, { recursive: true });
     const moved: MovedFile[] = [];
-    for (const p of localPaths) {
-      if (missing.includes(p)) continue;
+    const toMove = localPaths.filter((p) => !missing.includes(p));
+    let crossFilesystemCount = 0;
+    let warnedCrossFilesystem = false;
+    for (const [i, p] of toMove.entries()) {
       const target = await this.uniquePath(path.join(dir, path.basename(p)));
       const started = Date.now();
-      await this.moveFile(p, target);
+      const crossFilesystem = await this.moveFile(
+        p,
+        target,
+        !warnedCrossFilesystem,
+      );
+      if (crossFilesystem) {
+        crossFilesystemCount++;
+        warnedCrossFilesystem = true;
+      }
       this.logger.log(
         `"${item.title}": moved ${p} (${Math.round((Date.now() - started) / 1000)}s)`,
       );
       moved.push({ originalPath: p, binPath: target });
+      onFileProgress?.(i + 1, toMove.length);
+    }
+    if (crossFilesystemCount) {
+      this.logger.warn(
+        `"${item.title}": ${crossFilesystemCount}/${toMove.length} file(s) needed a slow cross-disk copy instead of an instant move — ` +
+          'see docs/path-mapping.md#recycle-bin-placement for why this happens on multi-disk unraid arrays and how to avoid it.',
+      );
     }
 
     const purgeAfter = new Date(
@@ -214,9 +233,15 @@ export class CleanupService {
     this.logger.log(
       `Restoring "${entry.title}" (${entry.files.length} file(s)) from the recycle bin`,
     );
+    let warnedCrossFilesystem = false;
     for (const f of entry.files) {
       await fs.mkdir(path.dirname(f.originalPath), { recursive: true });
-      await this.moveFile(f.binPath, f.originalPath);
+      const crossFilesystem = await this.moveFile(
+        f.binPath,
+        f.originalPath,
+        !warnedCrossFilesystem,
+      );
+      if (crossFilesystem) warnedCrossFilesystem = true;
     }
     await this.cleanupEmptyDir(entry);
     await this.bin.update(entry.id, {
@@ -298,18 +323,33 @@ export class CleanupService {
     return entry;
   }
 
-  /** rename() when possible, copy+delete across filesystems (EXDEV). */
-  private async moveFile(from: string, to: string): Promise<void> {
+  /**
+   * rename() when possible, copy+delete across filesystems (EXDEV). Returns
+   * whether the fallback was used, so callers can summarize rather than log
+   * per-file — normal on a multi-disk unraid array where two paths under the
+   * same user share can still resolve to different physical disks.
+   */
+  private async moveFile(
+    from: string,
+    to: string,
+    warn: boolean,
+  ): Promise<boolean> {
     try {
       await fs.rename(from, to);
+      return false;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-      this.logger.warn(
-        `${from} is on a different filesystem than the recycle bin — falling back to a full copy. ` +
-          'This can take minutes for large files; keep the bin on the same share as the media to make moves instant.',
-      );
+      if (warn) {
+        this.logger.warn(
+          `${from} is on a different physical disk than the recycle bin (both under the same share, but unraid ` +
+            'spreads a share across disks) — falling back to a slower copy for this and any other affected files.',
+        );
+      } else {
+        this.logger.debug(`${from}: cross-disk copy fallback`);
+      }
       await fs.copyFile(from, to);
       await fs.rm(from, { force: true });
+      return true;
     }
   }
 
