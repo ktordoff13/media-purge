@@ -1,13 +1,17 @@
 # Media Purge
 
-**Rule-based media cleanup for Plex & Jellyfin.** Scan your libraries, get explainable
+**Rule-based media cleanup for Plex & Jellyfin.** Storage keeps getting more expensive, and every
+library quietly fills up with stuff nobody watches — duplicate remuxes, shows nobody finished,
+4K rips of movies you saw once. Media Purge scans your libraries, gives you explainable
 recommendations for what to delete (never watched, watched years ago, duplicates, low quality,
-dead series…), and reclaim storage through a staged, reversible pipeline — built to run as an
-unraid Community Applications container.
+dead series…), and lets you reclaim that storage through a staged, reversible pipeline — built to
+run as an unraid Community Applications container, but works on any Docker host.
 
 Deletion decisions are never made by AI. Every recommendation is produced by plain heuristics you
 can read, tune, or disable, and every action is written to a permanent activity log: *what* was
 deleted, *when*, and *why*. (There is an optional, purely-for-fun **local** AI advisor — see below.)
+
+![Media Purge dashboard — reclaimable storage, per-library breakdown, and a live purge in progress](docs/screenshot-dashboard.png)
 
 ## Features
 
