@@ -70,7 +70,14 @@ export interface RecommendationReason {
   reason: string;
 }
 
-export type RecommendationStatus = 'open' | 'approved' | 'dismissed' | 'restored' | 'purged';
+export type RecommendationStatus =
+  | 'open'
+  | 'approved'
+  | 'dismissed'
+  | 'restored'
+  | 'purged'
+  | 'downgrading'
+  | 'downgraded';
 
 export interface Recommendation {
   id: number;
@@ -164,6 +171,20 @@ export interface ArrSettings {
   baseUrl: string;
   apiKey: string;
   removeOnApproval: boolean;
+  /** Quality profile switched to on "Downgrade"; null hides the action. */
+  downgradeProfileId: number | null;
+  downgradeProfileName: string | null;
+}
+
+export interface QualityProfile {
+  id: number;
+  name: string;
+}
+
+export interface QualityProfilesResponse {
+  ok: boolean;
+  profiles: QualityProfile[];
+  message?: string;
 }
 
 export interface MaintenanceSettings {

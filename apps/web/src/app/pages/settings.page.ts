@@ -20,6 +20,7 @@ import {
   PathMapping,
   ProtectedItem,
   ProviderType,
+  QualityProfile,
   SecuritySettings,
 } from '../core/models';
 
@@ -225,6 +226,21 @@ interface EditableSource extends Partial<MediaSource> {
                       {{ isDirty(kind) ? 'Save changes' : 'Save' }}
                     </button>
                   </div>
+                  <div class="row">
+                    <mat-form-field appearance="outline" class="grow">
+                      <mat-label>"Downgrade" quality profile</mat-label>
+                      <mat-select [ngModel]="a.downgradeProfileId" (ngModelChange)="setDowngradeProfile(kind, $event)" [disabled]="!a.enabled">
+                        <mat-option [value]="null">Disabled — no downgrade action</mat-option>
+                        @for (p of profilesOf(kind); track p.id) {
+                          <mat-option [value]="p.id">{{ p.name }}</mat-option>
+                        }
+                      </mat-select>
+                      <mat-icon matSuffix matTooltip="Adds a 'Downgrade' button to recommendations: instead of deleting, the {{ kind === 'radarr' ? 'movie' : 'show' }} is switched to this profile and re-searched, so {{ kind === 'radarr' ? 'Radarr' : 'Sonarr' }} replaces the file with a smaller release. Important: the profile must NOT allow the item's current quality, or the existing file is kept.">help</mat-icon>
+                    </mat-form-field>
+                    <button matButton (click)="loadProfiles(kind)" [disabled]="!a.baseUrl || !a.apiKey">
+                      <mat-icon>refresh</mat-icon> Load profiles
+                    </button>
+                  </div>
                 </div>
               }
             }
@@ -386,6 +402,10 @@ export class SettingsPage implements OnInit {
   readonly security = signal<SecuritySettings | null>(null);
   readonly ai = signal<AiSettings | null>(null);
   readonly protectedItems = signal<ProtectedItem[]>([]);
+  readonly profiles = signal<{ radarr: QualityProfile[]; sonarr: QualityProfile[] }>({
+    radarr: [],
+    sonarr: [],
+  });
   private readonly dirtySections = signal<ReadonlySet<string>>(new Set());
   private readonly pristine = new Map<string, string>();
 
@@ -401,10 +421,12 @@ export class SettingsPage implements OnInit {
     this.api.arr('radarr').subscribe((a) => {
       this.radarr.set(a);
       this.setPristine('radarr');
+      this.seedProfiles('radarr', a);
     });
     this.api.arr('sonarr').subscribe((a) => {
       this.sonarr.set(a);
       this.setPristine('sonarr');
+      this.seedProfiles('sonarr', a);
     });
     this.api.maintenanceSettings().subscribe((ms) => {
       this.maintenanceSettings.set(ms);
@@ -599,6 +621,49 @@ export class SettingsPage implements OnInit {
   arrOf(kind: string): ArrSettings | null {
     return kind === 'radarr' ? this.radarr() : this.sonarr();
   }
+  profilesOf(kind: string): QualityProfile[] {
+    return kind === 'radarr' ? this.profiles().radarr : this.profiles().sonarr;
+  }
+  /**
+   * Make the stored profile selectable before (or without) a live fetch, so
+   * the dropdown never shows blank for an already-configured downgrade.
+   */
+  private seedProfiles(kind: 'radarr' | 'sonarr', a: ArrSettings): void {
+    if (a.downgradeProfileId != null) {
+      this.profiles.update((p) => ({
+        ...p,
+        [kind]: [{ id: a.downgradeProfileId!, name: a.downgradeProfileName ?? `Profile ${a.downgradeProfileId}` }],
+      }));
+    }
+    if (a.baseUrl && a.apiKey) this.loadProfiles(kind, true);
+  }
+  loadProfiles(kind: string, quiet = false): void {
+    this.api.arrQualityProfiles(kind as 'radarr' | 'sonarr').subscribe({
+      next: (res) => {
+        if (!res.ok) {
+          if (!quiet) this.snack.open(`✗ ${res.message ?? 'Could not load profiles'}`, 'OK', { duration: 7000 });
+          return;
+        }
+        const a = this.arrOf(kind);
+        const list = [...res.profiles];
+        if (a?.downgradeProfileId != null && !list.some((p) => p.id === a.downgradeProfileId)) {
+          list.unshift({ id: a.downgradeProfileId, name: a.downgradeProfileName ?? `Profile ${a.downgradeProfileId}` });
+        }
+        this.profiles.update((p) => ({ ...p, [kind]: list }));
+      },
+      error: (err) => {
+        if (!quiet) this.snack.open(`✗ ${this.errMsg(err)}`, 'OK', { duration: 7000 });
+      },
+    });
+  }
+  setDowngradeProfile(kind: string, id: number | null): void {
+    const a = this.arrOf(kind);
+    if (!a) return;
+    a.downgradeProfileId = id;
+    a.downgradeProfileName =
+      id == null ? null : (this.profilesOf(kind).find((p) => p.id === id)?.name ?? null);
+    this.markDirty(kind);
+  }
   saveArr(kind: string): void {
     const a = this.arrOf(kind);
     if (!a) return;
@@ -611,9 +676,10 @@ export class SettingsPage implements OnInit {
     });
   }
   testArr(kind: string): void {
-    this.api.testArr(kind as 'radarr' | 'sonarr').subscribe((res) =>
-      this.snack.open(res.ok ? `✓ ${res.serverName} ${res.version}` : `✗ ${res.message}`, 'OK', { duration: 6000 }),
-    );
+    this.api.testArr(kind as 'radarr' | 'sonarr').subscribe((res) => {
+      this.snack.open(res.ok ? `✓ ${res.serverName} ${res.version}` : `✗ ${res.message}`, 'OK', { duration: 6000 });
+      if (res.ok) this.loadProfiles(kind, true);
+    });
   }
 
   // Maintenance

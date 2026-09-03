@@ -100,6 +100,7 @@ export class ScanService {
       }
     }
 
+    await this.resolveDowngrades(scan);
     const { count, bytes } = await this.generateRecommendations(scan);
     this.logger.log(
       `Scan #${scan.id}: completed in ${Math.round((Date.now() - startedAt) / 1000)}s — ` +
@@ -127,6 +128,51 @@ export class ScanService {
     );
   }
 
+  /**
+   * Close the loop on pending downgrades: when this scan sees the item with
+   * a smaller file than the recommendation was computed from, the *arr has
+   * replaced it — mark the recommendation downgraded and credit the size
+   * difference as reclaimed space. Items still at full size (the *arr hasn't
+   * found a release yet, or the target profile still allows the current
+   * quality) simply stay in 'downgrading' until a later scan.
+   */
+  private async resolveDowngrades(scan: Scan): Promise<void> {
+    const pending = await this.recommendations.find({
+      where: { status: 'downgrading' },
+      relations: { mediaItem: true },
+    });
+    for (const rec of pending) {
+      const fresh = await this.items.findOneBy({
+        scanId: scan.id,
+        sourceId: rec.mediaItem.sourceId,
+        providerItemId: rec.mediaItem.providerItemId,
+      });
+      if (!fresh) continue; // source disabled or item gone — leave pending
+      const before = Number(rec.mediaItem.sizeBytes);
+      const after = Number(fresh.sizeBytes);
+      if (after <= 0 || after >= before) continue;
+      const freed = before - after;
+      await this.recommendations.update(rec.id, {
+        status: 'downgraded',
+        resolvedAt: new Date(),
+      });
+      await this.activity.log(
+        'downgrade.completed',
+        `Downgrade of "${rec.mediaItem.title}" completed: ${gb(before)} → ${gb(after)}, freed ${gb(freed)}`,
+        {
+          recommendationId: rec.id,
+          title: rec.mediaItem.title,
+          beforeBytes: before,
+          afterBytes: after,
+        },
+        freed,
+      );
+      this.logger.log(
+        `Scan #${scan.id}: "${rec.mediaItem.title}" downgraded, freed ${gb(freed)}`,
+      );
+    }
+  }
+
   private async generateRecommendations(
     scan: Scan,
   ): Promise<{ count: number; bytes: number }> {
@@ -139,15 +185,16 @@ export class ScanService {
         (p) => `${p.sourceId}:${p.providerItemId}`,
       ),
     );
-    // Respect earlier dismissals: an item the user rejected stays rejected
-    // until they clear the dismissal or the item's stats change materially.
+    // Respect earlier decisions: an item the user rejected stays rejected,
+    // and an item they chose to downgrade (pending or confirmed) is settled —
+    // re-suggesting its deletion would second-guess the user.
     const dismissed = new Set(
       (
         await this.recommendations
           .createQueryBuilder('r')
           .innerJoin('r.mediaItem', 'mi')
           .select(["mi.sourceId || ':' || mi.providerItemId AS key"])
-          .where("r.status = 'dismissed'")
+          .where("r.status IN ('dismissed', 'downgrading', 'downgraded')")
           .getRawMany<{ key: string }>()
       ).map((row) => row.key),
     );

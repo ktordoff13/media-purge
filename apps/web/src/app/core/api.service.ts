@@ -19,6 +19,7 @@ import {
   ProtectedItem,
   ProviderType,
   PurgeQueueState,
+  QualityProfilesResponse,
   Recommendation,
   RecommendationStatus,
   RecycleBinEntry,
@@ -78,6 +79,9 @@ export class ApiService {
   }
   dismiss(id: number): Observable<unknown> {
     return this.http.post(`${BASE}/recommendations/${id}/dismiss`, {});
+  }
+  downgrade(id: number): Observable<{ dryRun: boolean; message: string }> {
+    return this.http.post<{ dryRun: boolean; message: string }>(`${BASE}/recommendations/${id}/downgrade`, {});
   }
   protect(id: number): Observable<unknown> {
     return this.http.post(`${BASE}/recommendations/${id}/protect`, {});
@@ -201,6 +205,9 @@ export class ApiService {
   }
   testArr(kind: 'radarr' | 'sonarr'): Observable<ConnectionTestResult> {
     return this.http.post<ConnectionTestResult>(`${BASE}/integrations/${kind}/test`, {});
+  }
+  arrQualityProfiles(kind: 'radarr' | 'sonarr'): Observable<QualityProfilesResponse> {
+    return this.http.get<QualityProfilesResponse>(`${BASE}/integrations/${kind}/quality-profiles`);
   }
   maintenanceSettings(): Observable<MaintenanceSettings> {
     return this.http.get<MaintenanceSettings>(`${BASE}/settings/maintenance`);

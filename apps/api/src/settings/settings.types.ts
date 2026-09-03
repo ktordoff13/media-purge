@@ -22,6 +22,14 @@ export interface ArrSettings {
   apiKey: string;
   /** Delete the entry from the *arr on approval instead of just unmonitoring it. */
   removeOnApproval: boolean;
+  /**
+   * Quality profile the *arr entry is switched to on "Downgrade". Null hides
+   * the downgrade action for this media type. The profile must DISALLOW the
+   * item's current quality or the *arr will keep the existing file.
+   */
+  downgradeProfileId: number | null;
+  /** Display name of that profile, cached for messages and the UI. */
+  downgradeProfileName: string | null;
 }
 
 export interface MaintenanceSettings {
@@ -72,8 +80,22 @@ export const SETTINGS_DEFAULTS: AllSettings = {
     scanCron: null,
   },
   pathMappings: [],
-  radarr: { enabled: false, baseUrl: '', apiKey: '', removeOnApproval: false },
-  sonarr: { enabled: false, baseUrl: '', apiKey: '', removeOnApproval: false },
+  radarr: {
+    enabled: false,
+    baseUrl: '',
+    apiKey: '',
+    removeOnApproval: false,
+    downgradeProfileId: null,
+    downgradeProfileName: null,
+  },
+  sonarr: {
+    enabled: false,
+    baseUrl: '',
+    apiKey: '',
+    removeOnApproval: false,
+    downgradeProfileId: null,
+    downgradeProfileName: null,
+  },
   maintenance: { appdataPaths: {} },
   security: { apiKey: null },
   ai: {

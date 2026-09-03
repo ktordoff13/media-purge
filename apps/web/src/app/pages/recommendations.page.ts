@@ -50,6 +50,8 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
             <mat-option value="dismissed">Dismissed</mat-option>
             <mat-option value="restored">Restored</mat-option>
             <mat-option value="purged">Purged</mat-option>
+            <mat-option value="downgrading">Downgrading</mat-option>
+            <mat-option value="downgraded">Downgraded</mat-option>
           </mat-select>
         </mat-form-field>
         <mat-form-field appearance="outline" class="dense">
@@ -166,6 +168,11 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                     <button matIconButton matTooltip="Dismiss" (click)="dismiss(rec)" [disabled]="acting().has(rec.id) || purge.pending().has(rec.id)">
                       <mat-icon>close</mat-icon>
                     </button>
+                    @if (downgradeTooltip(rec); as tip) {
+                      <button matIconButton [matTooltip]="tip" class="downgrade" (click)="downgrade(rec)" [disabled]="acting().has(rec.id) || purge.pending().has(rec.id)">
+                        <mat-icon>compress</mat-icon>
+                      </button>
+                    }
                     <button matIconButton matTooltip="Approve deletion" class="approve" (click)="approve(rec)" [disabled]="acting().has(rec.id) || purge.pending().has(rec.id)">
                       @if (purge.pending().has(rec.id)) {
                         <mat-progress-spinner mode="indeterminate" diameter="20" />
@@ -242,6 +249,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
     .rec-score { font: var(--mat-sys-body-small); }
     .rec-actions { display: flex; gap: 0; margin-top: 4px; }
     .approve { color: var(--mat-sys-error); }
+    .downgrade { color: var(--mat-sys-tertiary); }
     .rec-detail { border-top: 1px solid var(--mat-sys-outline-variant); padding: 14px 20px; background: var(--mat-sys-surface-container-low); }
     .detail-grid { display: grid; grid-template-columns: 1fr 1.4fr 0.8fr; gap: 20px; font: var(--mat-sys-body-medium); }
     .detail-label { font: var(--mat-sys-label-medium); text-transform: uppercase; letter-spacing: 0.08em;
@@ -293,11 +301,25 @@ export class RecommendationsPage implements OnInit {
   );
 
   readonly aiEnabled = signal(false);
+  /** Per media type: the downgrade profile name when the action is available. */
+  readonly downgradeProfiles = signal<{ movie: string | null; show: string | null }>({
+    movie: null,
+    show: null,
+  });
 
   ngOnInit(): void {
     this.load();
     // The AI advisor is strictly opt-in; hide its UI entirely unless enabled.
     this.api.aiSettings().subscribe((a) => this.aiEnabled.set(a.enabled));
+    // The downgrade button only shows when the matching *arr has a profile picked.
+    this.api.arr('radarr').subscribe((a) => {
+      if (a.enabled && a.downgradeProfileId != null)
+        this.downgradeProfiles.update((p) => ({ ...p, movie: a.downgradeProfileName ?? 'smaller profile' }));
+    });
+    this.api.arr('sonarr').subscribe((a) => {
+      if (a.enabled && a.downgradeProfileId != null)
+        this.downgradeProfiles.update((p) => ({ ...p, show: a.downgradeProfileName ?? 'smaller profile' }));
+    });
   }
 
   load(): void {
@@ -327,6 +349,30 @@ export class RecommendationsPage implements OnInit {
 
   approve(rec: Recommendation): void {
     this.purge.enqueue([rec.id]);
+  }
+
+  /** Tooltip for the downgrade button, or null when the action is unavailable. */
+  downgradeTooltip(rec: Recommendation): string | null {
+    const profile = this.downgradeProfiles()[rec.mediaItem.type];
+    if (!profile) return null;
+    const arr = rec.mediaItem.type === 'movie' ? 'Radarr' : 'Sonarr';
+    return `Downgrade — keep it, but ask ${arr} to replace the file with a smaller "${profile}" release`;
+  }
+
+  downgrade(rec: Recommendation): void {
+    if (this.acting().has(rec.id)) return;
+    this.setActing(rec.id, true);
+    this.api.downgrade(rec.id).subscribe({
+      next: (res) => {
+        this.setActing(rec.id, false);
+        this.snack.open(res.message, 'OK', { duration: 8000 });
+        if (!res.dryRun) this.load();
+      },
+      error: (err) => {
+        this.setActing(rec.id, false);
+        this.snack.open(err?.error?.message ?? 'Downgrade failed', 'OK', { duration: 8000 });
+      },
+    });
   }
 
   dismiss(rec: Recommendation): void {

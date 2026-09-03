@@ -58,7 +58,7 @@ export class ActivityService {
       )
       .where('a.dryRun = 0')
       .andWhere(
-        "a.type IN ('bin.purged', 'arr.deleted', 'maintenance.cache-purged')",
+        "a.type IN ('bin.purged', 'arr.deleted', 'downgrade.completed', 'maintenance.cache-purged')",
       );
     if (since) qb.andWhere('a.createdAt >= :since', { since });
     const raw = await qb.getRawOne<{ media: string; maintenance: string }>();

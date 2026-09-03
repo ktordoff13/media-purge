@@ -9,6 +9,7 @@ interface RadarrMovie {
   id: number;
   title: string;
   monitored: boolean;
+  qualityProfileId?: number;
   tmdbId?: number;
   imdbId?: string;
 }
@@ -16,7 +17,13 @@ interface SonarrSeries {
   id: number;
   title: string;
   monitored: boolean;
+  qualityProfileId?: number;
   tvdbId?: number;
+}
+
+export interface QualityProfile {
+  id: number;
+  name: string;
 }
 
 /**
@@ -78,6 +85,91 @@ export class ArrService {
     } catch (err) {
       return { ok: false, message: (err as Error).message };
     }
+  }
+
+  /** Quality profiles configured in the *arr, for the settings dropdown. */
+  async qualityProfiles(kind: 'radarr' | 'sonarr'): Promise<QualityProfile[]> {
+    const s = await this.settings.get(kind);
+    if (!s.baseUrl || !s.apiKey)
+      throw new Error(
+        `${kind === 'radarr' ? 'Radarr' : 'Sonarr'} is not configured`,
+      );
+    const profiles = await getJson<QualityProfile[]>(
+      this.url(s, 'api/v3/qualityprofile'),
+      this.headers(s),
+      15_000,
+    );
+    return profiles.map((p) => ({ id: p.id, name: p.name }));
+  }
+
+  /**
+   * Switch the matching *arr entry to the configured downgrade quality
+   * profile (re-monitoring it if needed) and trigger a search, so the *arr
+   * replaces the file with a smaller release. Returns a description for the
+   * activity log. Throws when the integration or item can't do it — unlike
+   * unmonitor(), this is an explicit user action and failures must surface.
+   */
+  async downgrade(item: MediaItem): Promise<string> {
+    if (item.type === 'movie') return this.downgradeMovie(item);
+    return this.downgradeSeries(item);
+  }
+
+  private async downgradeMovie(item: MediaItem): Promise<string> {
+    const s = await this.settings.get('radarr');
+    if (!s.enabled || !s.baseUrl || s.downgradeProfileId == null)
+      throw new Error(
+        'Radarr downgrade is not configured (Settings → Integrations)',
+      );
+    if (!item.externalIds.tmdb)
+      throw new Error(`"${item.title}" has no TMDB id to match against Radarr`);
+    const movies = await getJson<RadarrMovie[]>(
+      this.url(s, 'api/v3/movie', { tmdbId: item.externalIds.tmdb }),
+      this.headers(s),
+    );
+    const movie = movies[0];
+    if (!movie) throw new Error(`"${item.title}" was not found in Radarr`);
+    await sendJson(
+      'PUT',
+      this.url(s, `api/v3/movie/${movie.id}`),
+      { ...movie, qualityProfileId: s.downgradeProfileId, monitored: true },
+      this.headers(s),
+    );
+    await sendJson(
+      'POST',
+      this.url(s, 'api/v3/command'),
+      { name: 'MoviesSearch', movieIds: [movie.id] },
+      this.headers(s),
+    );
+    return `Switched "${movie.title}" to profile "${s.downgradeProfileName ?? s.downgradeProfileId}" in Radarr and triggered a search`;
+  }
+
+  private async downgradeSeries(item: MediaItem): Promise<string> {
+    const s = await this.settings.get('sonarr');
+    if (!s.enabled || !s.baseUrl || s.downgradeProfileId == null)
+      throw new Error(
+        'Sonarr downgrade is not configured (Settings → Integrations)',
+      );
+    if (!item.externalIds.tvdb)
+      throw new Error(`"${item.title}" has no TVDB id to match against Sonarr`);
+    const series = await getJson<SonarrSeries[]>(
+      this.url(s, 'api/v3/series', { tvdbId: item.externalIds.tvdb }),
+      this.headers(s),
+    );
+    const match = series[0];
+    if (!match) throw new Error(`"${item.title}" was not found in Sonarr`);
+    await sendJson(
+      'PUT',
+      this.url(s, `api/v3/series/${match.id}`),
+      { ...match, qualityProfileId: s.downgradeProfileId, monitored: true },
+      this.headers(s),
+    );
+    await sendJson(
+      'POST',
+      this.url(s, 'api/v3/command'),
+      { name: 'SeriesSearch', seriesId: match.id },
+      this.headers(s),
+    );
+    return `Switched "${match.title}" to profile "${s.downgradeProfileName ?? s.downgradeProfileId}" in Sonarr and triggered a search`;
   }
 
   /**

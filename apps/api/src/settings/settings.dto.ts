@@ -99,6 +99,25 @@ export class ArrSettingsDto {
   })
   @IsBoolean()
   removeOnApproval: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Quality profile id the entry is switched to on "Downgrade", or null to hide the downgrade action. The profile must disallow the current quality or the *arr keeps the existing file.',
+    nullable: true,
+    type: Number,
+  })
+  @IsOptional()
+  @IsInt()
+  downgradeProfileId: number | null = null;
+
+  @ApiPropertyOptional({
+    description: 'Display name of the downgrade profile (cached for the UI).',
+    nullable: true,
+    type: String,
+  })
+  @IsOptional()
+  @IsString()
+  downgradeProfileName: string | null = null;
 }
 
 export class MaintenanceSettingsDto {

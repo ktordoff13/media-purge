@@ -25,6 +25,10 @@ deleted, *when*, and *why*. (There is an optional, purely-for-fun **local** AI a
   purge. Protected list + `keep` label support for never-touch items.
 - **Sonarr/Radarr aware.** On approval the matching entry is unmonitored so the *arrs don't
   re-download what you just deleted.
+- **Downgrade instead of delete.** The least-impact way to reclaim space: keep the item, but
+  have Radarr/Sonarr replace the file with a smaller release (4K remux → 1080p) at the click of
+  a button. The next scan confirms the swap and credits the freed space — see
+  [docs/downgrade.md](docs/downgrade.md).
 - **Server maintenance (ImageMaid-style).** Purge Plex's PhotoTranscoder cache (commonly
   50–100+ GB), trigger Clean Bundles / Optimize Database / Empty Trash, and run Jellyfin's
   cache/transcode/DB-optimize tasks — from the Maintenance page.
@@ -41,7 +45,9 @@ Nothing about the app is unraid-specific — it's a standard container (API + SQ
 web UI, one port, three bind mounts) that runs the same on any Docker host: unraid, Synology,
 TrueNAS, or a plain Linux box.
 
-Prebuilt images are published to GHCR on every push to `main`:
+Prebuilt images are published to GHCR: `:latest` tracks `main`, and each release is also
+tagged (`:0.2`, `:0.2.0` — see [CHANGELOG.md](CHANGELOG.md)). Since this app deletes files,
+consider pinning a version tag so upgrades are opt-in:
 
 ```bash
 docker run -d --name media-purge \
@@ -96,11 +102,18 @@ Requires Node ≥ 24.15 (`.nvmrc` provided).
 ```bash
 npm install
 npm run dev        # API on :3000 (+ Swagger at /api/docs), web on :4200 (proxied)
-npm test           # rule engine + path mapping unit tests
+npm test           # unit + integration tests (rules, path mapping, *arr, downgrade lifecycle)
 npm run build
+npm run test:e2e   # boots the built API against mock Jellyfin/Radarr, walks the downgrade loop
 ```
 
+CI runs lint, tests, build, and the e2e smoke on every push and pull request.
+
 Repo layout: `apps/api` (NestJS 11), `apps/web` (Angular 22), `docker/`, `docs/`.
+
+Releasing: bump `version` in the root `package.json`, add a `CHANGELOG.md` section, commit,
+then `git tag v<version> && git push origin v<version>`. CI publishes the versioned Docker
+images and creates the GitHub Release from the changelog section.
 
 ## The rules
 

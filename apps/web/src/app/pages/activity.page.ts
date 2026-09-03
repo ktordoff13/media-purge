@@ -23,6 +23,8 @@ const TYPE_ICONS: Record<string, string> = {
   'bin.restored': 'restore',
   'bin.purged': 'delete_forever',
   'arr.deleted': 'link',
+  'downgrade.requested': 'compress',
+  'downgrade.completed': 'compress',
   'ai.advised': 'psychology',
   'maintenance.cache-purged': 'cleaning_services',
   'maintenance.task-run': 'build',

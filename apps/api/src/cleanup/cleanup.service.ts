@@ -201,6 +201,69 @@ export class CleanupService {
     };
   }
 
+  /**
+   * Downgrade instead of delete: switch the item's *arr entry to the
+   * configured smaller quality profile and trigger a search. No file is
+   * touched by this app — the *arr replaces it when a matching release
+   * imports, and the next scan confirms the size drop and credits the
+   * difference as reclaimed space. Honors dry-run mode.
+   */
+  async downgrade(
+    recommendationId: number,
+  ): Promise<{ dryRun: boolean; message: string }> {
+    const rec = await this.recs.findOne({
+      where: { id: recommendationId },
+      relations: { mediaItem: true },
+    });
+    if (!rec)
+      throw new NotFoundException(
+        `Recommendation ${recommendationId} not found`,
+      );
+    if (rec.status !== 'open') {
+      throw new BadRequestException(
+        `Recommendation ${recommendationId} is already ${rec.status}`,
+      );
+    }
+    const item = rec.mediaItem;
+    const arrName = item.type === 'movie' ? 'Radarr' : 'Sonarr';
+
+    const general = await this.settings.get('general');
+    if (general.dryRun) {
+      await this.activity.log(
+        'downgrade.requested',
+        `[DRY RUN] Would switch "${item.title}" (${gb(Number(item.sizeBytes))}) to the downgrade profile in ${arrName} and trigger a search`,
+        { recommendationId: rec.id, title: item.title, reasons: rec.reasons },
+        0,
+        true,
+      );
+      return {
+        dryRun: true,
+        message: `Dry run: would ask ${arrName} to replace "${item.title}" with a smaller release. Disable dry-run in Settings to act for real.`,
+      };
+    }
+
+    let arrNote: string;
+    try {
+      arrNote = await this.arr.downgrade(item);
+    } catch (err) {
+      throw new BadRequestException((err as Error).message);
+    }
+    this.logger.log(`"${item.title}": ${arrNote}`);
+    await this.recs.update(rec.id, {
+      status: 'downgrading',
+      resolvedAt: new Date(),
+    });
+    await this.activity.log(
+      'downgrade.requested',
+      `Downgrade requested for "${item.title}" (currently ${gb(Number(item.sizeBytes))}) — ${arrNote}`,
+      { recommendationId: rec.id, title: item.title, reasons: rec.reasons },
+    );
+    return {
+      dryRun: false,
+      message: `${arrNote}. The next scan confirms the swap and credits the space saved.`,
+    };
+  }
+
   async dismiss(recommendationId: number): Promise<void> {
     const rec = await this.recs.findOne({
       where: { id: recommendationId },

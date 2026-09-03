@@ -15,7 +15,9 @@ export type RecommendationStatus =
   | 'approved' // user approved; files moved to recycle bin (or deleted via *arr)
   | 'dismissed' // user rejected the suggestion for this scan
   | 'restored' // was approved, then restored from the recycle bin
-  | 'purged'; // permanently deleted
+  | 'purged' // permanently deleted
+  | 'downgrading' // quality profile lowered in the *arr; waiting for a scan to see a smaller file
+  | 'downgraded'; // a later scan confirmed the replacement file is smaller
 
 export interface RecommendationReason {
   ruleKey: string;

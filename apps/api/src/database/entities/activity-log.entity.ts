@@ -19,6 +19,8 @@ export type ActivityType =
   | 'bin.restored'
   | 'bin.purged'
   | 'arr.deleted'
+  | 'downgrade.requested'
+  | 'downgrade.completed'
   | 'ai.advised'
   | 'maintenance.cache-purged'
   | 'maintenance.task-run'

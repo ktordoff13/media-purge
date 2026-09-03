@@ -27,9 +27,9 @@ class BulkActionDto {
   @ArrayNotEmpty()
   ids: number[];
 
-  @ApiProperty({ enum: ['approve', 'dismiss'] })
-  @IsIn(['approve', 'dismiss'])
-  action: 'approve' | 'dismiss';
+  @ApiProperty({ enum: ['approve', 'dismiss', 'downgrade'] })
+  @IsIn(['approve', 'dismiss', 'downgrade'])
+  action: 'approve' | 'dismiss' | 'downgrade';
 }
 
 class QueueApprovalsDto {
@@ -88,7 +88,15 @@ export class RecommendationsController {
   @ApiQuery({
     name: 'status',
     required: false,
-    enum: ['open', 'approved', 'dismissed', 'restored', 'purged'],
+    enum: [
+      'open',
+      'approved',
+      'dismissed',
+      'restored',
+      'purged',
+      'downgrading',
+      'downgraded',
+    ],
   })
   @ApiQuery({
     name: 'scanId',
@@ -144,6 +152,16 @@ export class RecommendationsController {
     return this.cleanup.approve(id);
   }
 
+  @Post(':id/downgrade')
+  @ApiOperation({
+    summary: 'Downgrade instead of delete',
+    description:
+      'Switches the matching Radarr/Sonarr entry to the configured smaller quality profile and triggers a search, so the *arr replaces the file with a smaller release. This app touches no files; the next scan confirms the size drop. Honors dry-run mode.',
+  })
+  downgrade(@Param('id', ParseIntPipe) id: number) {
+    return this.cleanup.downgrade(id);
+  }
+
   @Post(':id/dismiss')
   @ApiOperation({
     summary: 'Dismiss a recommendation',
@@ -162,6 +180,7 @@ export class RecommendationsController {
     for (const id of dto.ids) {
       try {
         if (dto.action === 'approve') await this.cleanup.approve(id);
+        else if (dto.action === 'downgrade') await this.cleanup.downgrade(id);
         else await this.cleanup.dismiss(id);
         results.push({ id, ok: true });
       } catch (err) {
