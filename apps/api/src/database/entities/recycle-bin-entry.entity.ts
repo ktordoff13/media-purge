@@ -44,6 +44,21 @@ export class RecycleBinEntry {
   @Column({ type: 'varchar', default: 'binned' })
   status: RecycleBinStatus;
 
+  /**
+   * Why the files were binned. 'delete' entries credit their full size to the
+   * reclaimed counter when purged; 'downgrade' entries credit nothing at purge
+   * — the net saving was already credited when a scan confirmed the swap.
+   */
+  @Column({ type: 'varchar', default: 'delete' })
+  origin: 'delete' | 'downgrade';
+
+  /**
+   * Downgrade entries only: the *arr quality profile the item had before the
+   * downgrade, so a restore can switch it back.
+   */
+  @Column({ type: 'int', nullable: true })
+  previousQualityProfileId: number | null;
+
   @CreateDateColumn()
   movedAt: Date;
 

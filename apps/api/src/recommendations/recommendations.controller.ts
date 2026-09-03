@@ -156,7 +156,7 @@ export class RecommendationsController {
   @ApiOperation({
     summary: 'Downgrade instead of delete',
     description:
-      'Switches the matching Radarr/Sonarr entry to the configured smaller quality profile and triggers a search, so the *arr replaces the file with a smaller release. This app touches no files; the next scan confirms the size drop. Honors dry-run mode.',
+      'Parks the original files in the recycle bin (restorable for the retention window), switches the matching Radarr/Sonarr entry to the configured smaller quality profile, and makes it rescan + search so it grabs a smaller release — the *arr never replaces a file it still has, so the park step is what makes the swap possible. The next scan confirms the size drop. Honors dry-run mode; may be repeated while "downgrading" to retry.',
   })
   downgrade(@Param('id', ParseIntPipe) id: number) {
     return this.cleanup.downgrade(id);

@@ -17,7 +17,7 @@ import {
 } from '../database/entities/recycle-bin-entry.entity';
 import { SettingsService } from '../settings/settings.service';
 import { ActivityService } from '../activity/activity.service';
-import { ArrService } from '../arr/arr.service';
+import { ArrService, DowngradeBegin } from '../arr/arr.service';
 import { gb } from '../rules/rule.interface';
 
 @Injectable()
@@ -129,42 +129,14 @@ export class CleanupService {
     const arrNote = await this.arr.unmonitor(item);
     if (arrNote) this.logger.log(`"${item.title}": ${arrNote}`);
 
-    const dir = path.join(
-      general.recycleBinDir,
-      `${rec.id}-${item.title.replace(/[^\w.-]+/g, '_').slice(0, 60)}`,
-    );
-    this.logger.log(
-      `"${item.title}": moving ${localPaths.length - missing.length} file(s) (${gb(Number(item.sizeBytes))}) to ${dir}`,
-    );
-    await fs.mkdir(dir, { recursive: true });
-    const moved: MovedFile[] = [];
     const toMove = localPaths.filter((p) => !missing.includes(p));
-    let crossFilesystemCount = 0;
-    let warnedCrossFilesystem = false;
-    for (const [i, p] of toMove.entries()) {
-      const target = await this.uniquePath(path.join(dir, path.basename(p)));
-      const started = Date.now();
-      const crossFilesystem = await this.moveFile(
-        p,
-        target,
-        !warnedCrossFilesystem,
-      );
-      if (crossFilesystem) {
-        crossFilesystemCount++;
-        warnedCrossFilesystem = true;
-      }
-      this.logger.log(
-        `"${item.title}": moved ${p} (${Math.round((Date.now() - started) / 1000)}s)`,
-      );
-      moved.push({ originalPath: p, binPath: target });
-      onFileProgress?.(i + 1, toMove.length);
-    }
-    if (crossFilesystemCount) {
-      this.logger.warn(
-        `"${item.title}": ${crossFilesystemCount}/${toMove.length} file(s) needed a slow cross-disk copy instead of an instant move — ` +
-          'see docs/path-mapping.md#recycle-bin-placement for why this happens on multi-disk unraid arrays and how to avoid it.',
-      );
-    }
+    const moved = await this.moveBatchToBin(
+      rec.id,
+      item.title,
+      toMove,
+      general.recycleBinDir,
+      onFileProgress,
+    );
 
     const purgeAfter = new Date(
       Date.now() + general.retentionDays * 86_400_000,
@@ -202,11 +174,14 @@ export class CleanupService {
   }
 
   /**
-   * Downgrade instead of delete: switch the item's *arr entry to the
-   * configured smaller quality profile and trigger a search. No file is
-   * touched by this app — the *arr replaces it when a matching release
-   * imports, and the next scan confirms the size drop and credits the
-   * difference as reclaimed space. Honors dry-run mode.
+   * Downgrade instead of delete. The *arr never replaces a file it already
+   * considers good enough — even a disallowed higher quality "meets cutoff" —
+   * so the flow is: switch the *arr entry to the smaller profile, park the
+   * original files in THIS app's recycle bin (restorable for the retention
+   * window), make the *arr rescan so it notices the gap, and trigger a
+   * search. The next scan confirms the smaller file and credits the size
+   * difference as reclaimed space. Honors dry-run mode. May be called again
+   * while 'downgrading' to retry a stalled attempt.
    */
   async downgrade(
     recommendationId: number,
@@ -219,7 +194,7 @@ export class CleanupService {
       throw new NotFoundException(
         `Recommendation ${recommendationId} not found`,
       );
-    if (rec.status !== 'open') {
+    if (rec.status !== 'open' && rec.status !== 'downgrading') {
       throw new BadRequestException(
         `Recommendation ${recommendationId} is already ${rec.status}`,
       );
@@ -228,39 +203,117 @@ export class CleanupService {
     const arrName = item.type === 'movie' ? 'Radarr' : 'Sonarr';
 
     const general = await this.settings.get('general');
+    const mappings = await this.settings.get('pathMappings');
+    const localPaths = item.filePaths.map((p) =>
+      this.settings.translatePath(p, mappings),
+    );
+
     if (general.dryRun) {
       await this.activity.log(
         'downgrade.requested',
-        `[DRY RUN] Would switch "${item.title}" (${gb(Number(item.sizeBytes))}) to the downgrade profile in ${arrName} and trigger a search`,
-        { recommendationId: rec.id, title: item.title, reasons: rec.reasons },
+        `[DRY RUN] Would move "${item.title}" (${gb(Number(item.sizeBytes))}, ${localPaths.length} files) to the recycle bin and ask ${arrName} to grab a smaller release`,
+        {
+          recommendationId: rec.id,
+          title: item.title,
+          paths: localPaths,
+          reasons: rec.reasons,
+        },
         0,
         true,
       );
       return {
         dryRun: true,
-        message: `Dry run: would ask ${arrName} to replace "${item.title}" with a smaller release. Disable dry-run in Settings to act for real.`,
+        message: `Dry run: would park ${localPaths.length} file(s) in the recycle bin and ask ${arrName} to replace "${item.title}" with a smaller release. Disable dry-run in Settings to act for real.`,
       };
     }
 
-    let arrNote: string;
+    const missing: string[] = [];
+    for (const p of localPaths) {
+      try {
+        await fs.access(p);
+      } catch {
+        missing.push(p);
+      }
+    }
+    // A retry after the files were already binned is fine; otherwise a fully
+    // unreachable item points at a mount/mapping problem.
+    let existingEntry: RecycleBinEntry | null = null;
+    if (missing.length === localPaths.length && localPaths.length > 0) {
+      existingEntry = await this.bin.findOneBy({
+        recommendationId: rec.id,
+        origin: 'downgrade',
+        status: 'binned',
+      });
+      if (!existingEntry) {
+        throw new BadRequestException(
+          `None of the item's files are reachable from this container (checked ${missing[0]}). ` +
+            'Check your path mappings in Settings and that the media share is mounted.',
+        );
+      }
+    } else if (missing.length) {
+      this.logger.warn(
+        `"${item.title}": ${missing.length}/${localPaths.length} file(s) unreachable, skipping them (first: ${missing[0]})`,
+      );
+    }
+
+    // Switch the profile first — if the *arr can't do it, nothing has moved.
+    let begin: DowngradeBegin;
     try {
-      arrNote = await this.arr.downgrade(item);
+      begin = await this.arr.beginDowngrade(item);
     } catch (err) {
       throw new BadRequestException((err as Error).message);
     }
-    this.logger.log(`"${item.title}": ${arrNote}`);
+    this.logger.log(`"${item.title}": ${begin.note}`);
+
+    let entry = existingEntry;
+    if (!entry) {
+      const toMove = localPaths.filter((p) => !missing.includes(p));
+      const moved = await this.moveBatchToBin(
+        rec.id,
+        item.title,
+        toMove,
+        general.recycleBinDir,
+      );
+      entry = await this.bin.save(
+        this.bin.create({
+          recommendationId: rec.id,
+          title: item.title,
+          files: moved,
+          sizeBytes: item.sizeBytes,
+          purgeAfter: new Date(Date.now() + general.retentionDays * 86_400_000),
+          origin: 'downgrade',
+          previousQualityProfileId: begin.previousProfileId,
+        }),
+      );
+    }
+
+    // Rescan + search. If this fails the files stay safely in the bin and
+    // the action can be retried; don't undo the work already done.
+    let arrNote: string;
+    try {
+      arrNote = await this.arr.finishDowngrade(item, begin);
+    } catch (err) {
+      arrNote = `${begin.note}, but the rescan/search failed: ${(err as Error).message}. Retry the downgrade or restore from the recycle bin.`;
+      this.logger.warn(`"${item.title}": ${arrNote}`);
+    }
     await this.recs.update(rec.id, {
       status: 'downgrading',
       resolvedAt: new Date(),
     });
     await this.activity.log(
       'downgrade.requested',
-      `Downgrade requested for "${item.title}" (currently ${gb(Number(item.sizeBytes))}) — ${arrNote}`,
-      { recommendationId: rec.id, title: item.title, reasons: rec.reasons },
+      `Downgrade requested for "${item.title}" (${gb(Number(item.sizeBytes))} parked in the recycle bin) — ${arrNote}`,
+      {
+        recommendationId: rec.id,
+        binEntryId: entry.id,
+        title: item.title,
+        previousProfileId: begin.previousProfileId,
+        reasons: rec.reasons,
+      },
     );
     return {
       dryRun: false,
-      message: `${arrNote}. The next scan confirms the swap and credits the space saved.`,
+      message: `Original parked in the recycle bin (restorable for ${general.retentionDays} days). ${arrNote}. The next scan confirms the swap and credits the space saved.`,
     };
   }
 
@@ -315,10 +368,29 @@ export class CleanupService {
       status: 'restored',
       resolvedAt: new Date(),
     });
+    // Undo a downgrade's profile switch, so the *arr doesn't keep hunting
+    // for a smaller release of an item the user decided to keep as-is.
+    let revertNote: string | null = null;
+    if (
+      entry.origin === 'downgrade' &&
+      entry.previousQualityProfileId != null
+    ) {
+      const rec = await this.recs.findOne({
+        where: { id: entry.recommendationId },
+        relations: { mediaItem: true },
+      });
+      if (rec) {
+        revertNote = await this.arr.revertProfile(
+          rec.mediaItem,
+          entry.previousQualityProfileId,
+        );
+        if (revertNote) this.logger.log(`"${entry.title}": ${revertNote}`);
+      }
+    }
     await this.activity.log(
       'bin.restored',
-      `Restored "${entry.title}" (${entry.files.length} files) from the recycle bin`,
-      { binEntryId: entry.id, files: entry.files },
+      `Restored "${entry.title}" (${entry.files.length} files) from the recycle bin${revertNote ? ` — ${revertNote}` : ''}`,
+      { binEntryId: entry.id, files: entry.files, revertNote },
     );
   }
 
@@ -358,15 +430,23 @@ export class CleanupService {
       status: 'purged',
       resolvedAt: new Date(),
     });
-    await this.recs.update(entry.recommendationId, {
-      status: 'purged',
-      resolvedAt: new Date(),
-    });
+    // A downgrade's recommendation lifecycle is driven by scans (downgrading
+    // → downgraded), not by the bin purge; and its net saving was already
+    // credited by 'downgrade.completed', so the purge credits nothing.
+    const isDowngrade = entry.origin === 'downgrade';
+    if (!isDowngrade) {
+      await this.recs.update(entry.recommendationId, {
+        status: 'purged',
+        resolvedAt: new Date(),
+      });
+    }
     await this.activity.log(
       'bin.purged',
-      `Permanently deleted "${entry.title}" — freed ${gb(Number(entry.sizeBytes))}`,
+      isDowngrade
+        ? `Purged the pre-downgrade original of "${entry.title}" from the recycle bin (saving was credited when the downgrade completed)`
+        : `Permanently deleted "${entry.title}" — freed ${gb(Number(entry.sizeBytes))}`,
       { binEntryId: entry.id, files: entry.files.map((f) => f.originalPath) },
-      Number(entry.sizeBytes),
+      isDowngrade ? 0 : Number(entry.sizeBytes),
     );
   }
 
@@ -384,6 +464,50 @@ export class CleanupService {
       );
     }
     return entry;
+  }
+
+  /** Move files into a per-recommendation folder inside the recycle bin. */
+  private async moveBatchToBin(
+    recId: number,
+    title: string,
+    paths: string[],
+    binDir: string,
+    onFileProgress?: (done: number, total: number) => void,
+  ): Promise<MovedFile[]> {
+    const dir = path.join(
+      binDir,
+      `${recId}-${title.replace(/[^\w.-]+/g, '_').slice(0, 60)}`,
+    );
+    this.logger.log(`"${title}": moving ${paths.length} file(s) to ${dir}`);
+    await fs.mkdir(dir, { recursive: true });
+    const moved: MovedFile[] = [];
+    let crossFilesystemCount = 0;
+    let warnedCrossFilesystem = false;
+    for (const [i, p] of paths.entries()) {
+      const target = await this.uniquePath(path.join(dir, path.basename(p)));
+      const started = Date.now();
+      const crossFilesystem = await this.moveFile(
+        p,
+        target,
+        !warnedCrossFilesystem,
+      );
+      if (crossFilesystem) {
+        crossFilesystemCount++;
+        warnedCrossFilesystem = true;
+      }
+      this.logger.log(
+        `"${title}": moved ${p} (${Math.round((Date.now() - started) / 1000)}s)`,
+      );
+      moved.push({ originalPath: p, binPath: target });
+      onFileProgress?.(i + 1, paths.length);
+    }
+    if (crossFilesystemCount) {
+      this.logger.warn(
+        `"${title}": ${crossFilesystemCount}/${paths.length} file(s) needed a slow cross-disk copy instead of an instant move — ` +
+          'see docs/path-mapping.md#recycle-bin-placement for why this happens on multi-disk unraid arrays and how to avoid it.',
+      );
+    }
+    return moved;
   }
 
   /**

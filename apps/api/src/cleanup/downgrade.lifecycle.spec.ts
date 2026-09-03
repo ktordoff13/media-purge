@@ -1,4 +1,7 @@
 import { DataSource } from 'typeorm';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { ActivityLog } from '../database/entities/activity-log.entity';
 import { AppSetting } from '../database/entities/app-setting.entity';
 import { CustomRule } from '../database/entities/custom-rule.entity';
@@ -11,7 +14,7 @@ import { RecycleBinEntry } from '../database/entities/recycle-bin-entry.entity';
 import { RuleConfig } from '../database/entities/rule-config.entity';
 import { Scan } from '../database/entities/scan.entity';
 import { ActivityService } from '../activity/activity.service';
-import { ArrService } from '../arr/arr.service';
+import { ArrService, DowngradeBegin } from '../arr/arr.service';
 import { AiAdvisorService } from '../ai/ai-advisor.service';
 import { ProviderRegistry } from '../providers/provider-registry.service';
 import {
@@ -25,11 +28,15 @@ import { CleanupService } from './cleanup.service';
 import { ScanService } from '../scan/scan.service';
 
 /**
- * Full downgrade lifecycle against a real in-memory SQLite database and the
- * real scan/rules/cleanup services. Only the edges are faked: the media
- * server (an in-process provider whose movie shrinks on demand) and the
- * Radarr HTTP calls (ArrService stub — its HTTP behavior is covered by
- * arr.service.spec.ts).
+ * Full downgrade lifecycle against a real in-memory SQLite database, real
+ * files on disk, and the real scan/rules/cleanup services. Only the edges
+ * are faked: the media server (an in-process provider whose movie shrinks on
+ * demand) and the *arr HTTP calls (ArrService stub — its HTTP behavior is
+ * covered by arr.service.spec.ts).
+ *
+ * The flow under test models what the *arrs actually do: they never replace
+ * a file they still have, so a downgrade must park the original in the
+ * recycle bin before the search.
  */
 describe('Downgrade lifecycle', () => {
   const GB = 1024 ** 3;
@@ -38,10 +45,23 @@ describe('Downgrade lifecycle', () => {
   let activity: ActivityService;
   let cleanup: CleanupService;
   let scanService: ScanService;
-  let arrDowngrade: jest.Mock;
+  let arrBegin: jest.Mock;
+  let arrFinish: jest.Mock;
+  let arrRevert: jest.Mock;
+
+  let work: string;
+  let moviePath: string;
+  let binDir: string;
 
   /** The fake server's single movie; tests shrink it to simulate the *arr swap. */
   let movieSizeBytes = 40 * GB;
+
+  const BEGIN: DowngradeBegin = {
+    kind: 'radarr',
+    arrId: 9,
+    previousProfileId: 7,
+    note: 'Switched "Big Remux" to profile "HD-1080p" in Radarr',
+  };
 
   const runScan = async (): Promise<Scan> => {
     const scans = ds.getRepository(Scan);
@@ -59,6 +79,12 @@ describe('Downgrade lifecycle', () => {
     ds.getRepository(Recommendation).findBy({ status: 'open' });
 
   beforeAll(async () => {
+    work = mkdtempSync(join(tmpdir(), 'mp-lifecycle-'));
+    binDir = join(work, 'bin');
+    mkdirSync(join(work, 'media'), { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+    moviePath = join(work, 'media', 'big.mkv');
+
     ds = new DataSource({
       type: 'better-sqlite3',
       database: ':memory:',
@@ -80,6 +106,11 @@ describe('Downgrade lifecycle', () => {
     await ds.initialize();
 
     settings = new SettingsService(ds.getRepository(AppSetting));
+    await settings.set('general', {
+      ...SETTINGS_DEFAULTS.general,
+      recycleBinDir: binDir,
+      dryRun: true,
+    });
     activity = new ActivityService(ds.getRepository(ActivityLog));
     const rules = new RulesService(
       ds.getRepository(RuleConfig),
@@ -87,9 +118,13 @@ describe('Downgrade lifecycle', () => {
     );
     await rules.onModuleInit();
 
-    arrDowngrade = jest.fn();
+    arrBegin = jest.fn();
+    arrFinish = jest.fn();
+    arrRevert = jest.fn();
     const arrStub = {
-      downgrade: arrDowngrade,
+      beginDowngrade: arrBegin,
+      finishDowngrade: arrFinish,
+      revertProfile: arrRevert,
       unmonitor: jest.fn().mockResolvedValue(null),
     } as unknown as ArrService;
 
@@ -125,7 +160,7 @@ describe('Downgrade lifecycle', () => {
             playCount: 0,
             ratingCritic: null,
             ratingAudience: null,
-            filePaths: ['/media/movies/Big Remux (2019)/big.mkv'],
+            filePaths: [moviePath],
             sizeBytes: movieSizeBytes,
             resolution: '4k',
             versionCount: 1,
@@ -174,6 +209,7 @@ describe('Downgrade lifecycle', () => {
 
   afterAll(async () => {
     await ds.destroy();
+    rmSync(work, { recursive: true, force: true });
   });
 
   let recId: number;
@@ -187,14 +223,12 @@ describe('Downgrade lifecycle', () => {
     recId = recs[0].id;
   });
 
-  it('downgrade in dry-run mode logs but changes nothing', async () => {
-    await settings.set('general', {
-      ...SETTINGS_DEFAULTS.general,
-      dryRun: true,
-    });
+  it('downgrade in dry-run mode logs but touches nothing', async () => {
+    writeFileSync(moviePath, 'fake 4k remux bytes');
     const res = await cleanup.downgrade(recId);
     expect(res.dryRun).toBe(true);
-    expect(arrDowngrade).not.toHaveBeenCalled();
+    expect(arrBegin).not.toHaveBeenCalled();
+    expect(existsSync(moviePath)).toBe(true);
     const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
     expect(rec!.status).toBe('open');
     const { items } = await activity.find({
@@ -206,56 +240,62 @@ describe('Downgrade lifecycle', () => {
     expect(items[0].dryRun).toBe(true);
   });
 
-  it('downgrade for real marks the recommendation downgrading', async () => {
+  it('a failing *arr call aborts before any file is moved', async () => {
     await settings.set('general', {
       ...SETTINGS_DEFAULTS.general,
+      recycleBinDir: binDir,
       dryRun: false,
     });
-    arrDowngrade.mockResolvedValue(
-      'Switched "Big Remux" to profile "HD-1080p" in Radarr and triggered a search',
-    );
+    arrBegin.mockRejectedValueOnce(new Error('Radarr is down'));
+    await expect(cleanup.downgrade(recId)).rejects.toThrow(/Radarr is down/);
+    expect(existsSync(moviePath)).toBe(true);
+    const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
+    expect(rec!.status).toBe('open');
+    expect(await ds.getRepository(RecycleBinEntry).count()).toBe(0);
+  });
+
+  it('a real downgrade parks the file in the bin, then rescans + searches', async () => {
+    arrBegin.mockResolvedValue(BEGIN);
+    // The search must happen only after the file is out of the library —
+    // otherwise the *arr sees the existing file and rejects every release.
+    arrFinish.mockImplementation(() => {
+      expect(existsSync(moviePath)).toBe(false);
+      return Promise.resolve(
+        `${BEGIN.note} and triggered a search for a smaller release`,
+      );
+    });
+
     const res = await cleanup.downgrade(recId);
     expect(res.dryRun).toBe(false);
-    expect(arrDowngrade).toHaveBeenCalledTimes(1);
+    expect(res.message).toContain('parked in the recycle bin');
+
+    const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
+    expect(rec!.status).toBe('downgrading');
+
+    const entries = await ds.getRepository(RecycleBinEntry).find();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].origin).toBe('downgrade');
+    expect(entries[0].previousQualityProfileId).toBe(7);
+    expect(existsSync(entries[0].files[0].binPath)).toBe(true);
+    expect(arrFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('retrying while downgrading reuses the existing bin entry', async () => {
+    await cleanup.downgrade(recId);
+    expect(arrBegin).toHaveBeenCalledTimes(3); // failed + first + retry
+    expect(await ds.getRepository(RecycleBinEntry).count()).toBe(1);
     const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
     expect(rec!.status).toBe('downgrading');
   });
 
-  it('rejects a second downgrade of the same recommendation', async () => {
-    await expect(cleanup.downgrade(recId)).rejects.toThrow(
-      /already downgrading/,
-    );
-  });
-
-  it('keeps the recommendation open when the *arr call fails', async () => {
-    // Fresh open recommendation via a fresh scan is suppressed (item is
-    // downgrading), so exercise the error path on a synthetic open rec.
-    const recs = ds.getRepository(Recommendation);
-    const rec = await recs.findOneBy({ id: recId });
-    const clone = await recs.save(
-      recs.create({
-        scanId: rec!.scanId,
-        mediaItemId: rec!.mediaItemId,
-        totalScore: 60,
-        reasons: [],
-        sizeBytes: rec!.sizeBytes,
-        status: 'open',
-      }),
-    );
-    arrDowngrade.mockRejectedValueOnce(new Error('Radarr is down'));
-    await expect(cleanup.downgrade(clone.id)).rejects.toThrow(/Radarr is down/);
-    expect((await recs.findOneBy({ id: clone.id }))!.status).toBe('open');
-    await recs.delete(clone.id);
-  });
-
-  it('a scan that still sees the full-size file leaves it downgrading, and does not re-suggest the item', async () => {
+  it('a scan that still sees the full-size item leaves it downgrading, and does not re-suggest it', async () => {
     await runScan();
     const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
     expect(rec!.status).toBe('downgrading');
     expect(await openRecs()).toHaveLength(0);
   });
 
-  it('a scan that sees the smaller file marks it downgraded and credits the freed bytes', async () => {
+  it('a scan that sees the smaller file marks it downgraded and credits the net saving', async () => {
     movieSizeBytes = 5 * GB;
     await runScan();
 
@@ -269,12 +309,64 @@ describe('Downgrade lifecycle', () => {
     });
     expect(items).toHaveLength(1);
     expect(Number(items[0].bytesFreed)).toBe(35 * GB);
+    expect((await activity.bytesFreed()).media).toBe(35 * GB);
 
-    const freed = await activity.bytesFreed();
-    expect(freed.media).toBe(35 * GB);
-
-    // The user settled this item: still no new suggestion at 5 GB, even
-    // though "never watched, aging" alone (40 pts) would qualify it.
+    // The user settled this item: no new suggestion at 5 GB, even though
+    // "never watched, aging" alone (40 pts) would qualify it.
     expect(await openRecs()).toHaveLength(0);
+  });
+
+  it('purging the parked original credits nothing further (no double counting)', async () => {
+    const entry = (await ds.getRepository(RecycleBinEntry).find())[0];
+    await cleanup.purge(entry.id);
+    expect(existsSync(entry.files[0].binPath)).toBe(false);
+    expect((await activity.bytesFreed()).media).toBe(35 * GB);
+    // The recommendation's downgrade outcome is preserved, not overwritten.
+    const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
+    expect(rec!.status).toBe('downgraded');
+  });
+
+  it('restoring a parked original brings the file back and reverts the *arr profile', async () => {
+    const recs = ds.getRepository(Recommendation);
+    const bin = ds.getRepository(RecycleBinEntry);
+    const main = await recs.findOneBy({ id: recId });
+
+    const rec2 = await recs.save(
+      recs.create({
+        scanId: main!.scanId,
+        mediaItemId: main!.mediaItemId,
+        totalScore: 60,
+        reasons: [],
+        sizeBytes: 40 * GB,
+        status: 'downgrading',
+      }),
+    );
+    const originalPath = join(work, 'media', 'other.mkv');
+    const binPath = join(binDir, 'other.mkv');
+    writeFileSync(binPath, 'parked bytes');
+    const entry = await bin.save(
+      bin.create({
+        recommendationId: rec2.id,
+        title: 'Big Remux',
+        files: [{ originalPath, binPath }],
+        sizeBytes: 40 * GB,
+        purgeAfter: new Date(Date.now() + 86_400_000),
+        origin: 'downgrade',
+        previousQualityProfileId: 7,
+      }),
+    );
+    arrRevert.mockResolvedValue(
+      'Switched "Big Remux" back to its previous quality profile in Radarr',
+    );
+
+    await cleanup.restore(entry.id);
+
+    expect(existsSync(originalPath)).toBe(true);
+    expect(existsSync(binPath)).toBe(false);
+    expect(arrRevert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Big Remux' }),
+      7,
+    );
+    expect((await recs.findOneBy({ id: rec2.id }))!.status).toBe('restored');
   });
 });

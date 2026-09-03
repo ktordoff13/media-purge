@@ -10,6 +10,31 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-09-03
+
+### Fixed
+
+- **Downgrade now actually downgrades.** Live testing against a real Radarr
+  showed 0.2.0's flow could never work: Radarr/Sonarr never replace a file
+  they already have — even a disallowed higher quality "meets cutoff", so a
+  profile switch + search grabs nothing. The flow is now staged and
+  reversible: the original files are **parked in Media Purge's recycle bin**
+  (restorable for the retention window), then the *arr entry is switched to
+  the smaller profile, rescanned so it notices the gap, and searched.
+  Restoring from the recycle bin also switches the *arr back to its previous
+  quality profile. A stalled attempt can be retried by clicking Downgrade
+  again while the item is in "Downgrading". See
+  [docs/downgrade.md](docs/downgrade.md).
+- Purging a downgrade's parked original no longer credits its size to the
+  reclaimed counter — the net saving is credited once, when a scan confirms
+  the swap.
+
+### Notes for existing installs
+
+- Additive schema change (two new columns on recycle-bin entries), applied
+  automatically on upgrade. An item left stuck in "Downgrading" by 0.2.0 can
+  simply be downgraded again after upgrading.
+
 ## [0.2.0] - 2026-09-03
 
 ### Added
