@@ -65,7 +65,8 @@ const jellyfin = createServer((req, res) => {
       isMovie && first
         ? [
             {
-              Id: 'jf-matrix',
+              // a new Id after the swap models Plex re-creating the record
+              Id: downgraded ? 'jf-matrix-recreated' : 'jf-matrix',
               Name: 'The Matrix',
               ProductionYear: 1999,
               DateCreated: new Date(Date.now() - 800 * 86400000).toISOString(),

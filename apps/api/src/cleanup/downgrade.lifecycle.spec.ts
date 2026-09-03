@@ -55,6 +55,12 @@ describe('Downgrade lifecycle', () => {
 
   /** The fake server's single movie; tests shrink it to simulate the *arr swap. */
   let movieSizeBytes = 40 * GB;
+  /**
+   * Mutable: Plex deletes a movie record whose files vanished and creates a
+   * NEW one when the replacement imports, so the final scan reports a
+   * different provider item id — only the external ids are stable.
+   */
+  let providerItemId = 'movie-1';
 
   const BEGIN: DowngradeBegin = {
     kind: 'radarr',
@@ -149,7 +155,7 @@ describe('Downgrade lifecycle', () => {
       fetchItems: () =>
         Promise.resolve([
           {
-            providerItemId: 'movie-1',
+            providerItemId,
             libraryId: 'lib1',
             libraryName: 'Movies',
             type: 'movie',
@@ -315,8 +321,9 @@ describe('Downgrade lifecycle', () => {
     expect(await openRecs()).toHaveLength(0);
   });
 
-  it('a scan that sees the smaller file marks it downgraded and credits the net saving', async () => {
+  it('a scan that sees the smaller file marks it downgraded and credits the net saving — even under a new provider item id', async () => {
     movieSizeBytes = 5 * GB;
+    providerItemId = 'movie-1-recreated'; // Plex re-created the record
     await runScan();
 
     const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });

@@ -10,6 +10,19 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-09-03
+
+### Fixed
+
+- Downgrade completion now survives Plex re-creating the movie record. When a
+  downgrade's file swap finishes, Plex deletes the old item (all its files
+  vanished) and creates a new one for the replacement — so the provider item
+  id changes and the pending downgrade could never be matched to the smaller
+  file. Scans now fall back to matching by external ids (TMDB/TVDB/IMDB),
+  which survive the re-creation; the settled-item suppression ("don't
+  re-suggest what the user dismissed or downgraded") uses the same
+  external-id keys.
+
 ## [0.2.2] - 2026-09-03
 
 ### Fixed

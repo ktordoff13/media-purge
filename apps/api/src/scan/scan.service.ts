@@ -142,11 +142,15 @@ export class ScanService {
       relations: { mediaItem: true },
     });
     for (const rec of pending) {
-      const fresh = await this.items.findOneBy({
+      let fresh = await this.items.findOneBy({
         scanId: scan.id,
         sourceId: rec.mediaItem.sourceId,
         providerItemId: rec.mediaItem.providerItemId,
       });
+      // Plex deletes a movie record whose files all vanished and creates a
+      // NEW one when the replacement imports, so the provider item id does
+      // not survive a downgrade — fall back to the external ids, which do.
+      if (!fresh) fresh = await this.findByExternalIds(scan.id, rec.mediaItem);
       if (!fresh) continue; // source disabled or item gone — leave pending
       const before = Number(rec.mediaItem.sizeBytes);
       const after = Number(fresh.sizeBytes);
@@ -173,6 +177,44 @@ export class ScanService {
     }
   }
 
+  /** Find an item in this scan by any of another item's external ids. */
+  private async findByExternalIds(
+    scanId: number,
+    old: MediaItem,
+  ): Promise<MediaItem | null> {
+    for (const [kind, value] of Object.entries(old.externalIds ?? {})) {
+      if (!value) continue;
+      const found = await this.items
+        .createQueryBuilder('i')
+        .where('i.scanId = :scanId', { scanId })
+        .andWhere('i.sourceId = :sourceId', { sourceId: old.sourceId })
+        .andWhere('i.type = :type', { type: old.type })
+        .andWhere('i.externalIds LIKE :pattern', {
+          pattern: `%"${kind}":"${value}"%`,
+        })
+        .getOne();
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /**
+   * Identity keys for the settled/protected checks: the provider's item id
+   * plus every external id, so a decision survives the media server
+   * re-creating the item (e.g. Plex after a downgrade's file swap).
+   */
+  private itemKeys(item: {
+    sourceId: number;
+    providerItemId: string;
+    externalIds: MediaItem['externalIds'] | null;
+  }): string[] {
+    const keys = [`${item.sourceId}:${item.providerItemId}`];
+    for (const [kind, value] of Object.entries(item.externalIds ?? {})) {
+      if (value) keys.push(`${item.sourceId}:${kind}:${value}`);
+    }
+    return keys;
+  }
+
   private async generateRecommendations(
     scan: Scan,
   ): Promise<{ count: number; bytes: number }> {
@@ -187,16 +229,31 @@ export class ScanService {
     );
     // Respect earlier decisions: an item the user rejected stays rejected,
     // and an item they chose to downgrade (pending or confirmed) is settled —
-    // re-suggesting its deletion would second-guess the user.
+    // re-suggesting its deletion would second-guess the user. Keyed by both
+    // provider item id and external ids (see itemKeys).
     const dismissed = new Set(
       (
         await this.recommendations
           .createQueryBuilder('r')
           .innerJoin('r.mediaItem', 'mi')
-          .select(["mi.sourceId || ':' || mi.providerItemId AS key"])
+          .select('mi.sourceId', 'sourceId')
+          .addSelect('mi.providerItemId', 'providerItemId')
+          .addSelect('mi.externalIds', 'externalIds')
           .where("r.status IN ('dismissed', 'downgrading', 'downgraded')")
-          .getRawMany<{ key: string }>()
-      ).map((row) => row.key),
+          .getRawMany<{
+            sourceId: number;
+            providerItemId: string;
+            externalIds: string | null;
+          }>()
+      ).flatMap((row) =>
+        this.itemKeys({
+          sourceId: row.sourceId,
+          providerItemId: row.providerItemId,
+          externalIds: row.externalIds
+            ? (JSON.parse(row.externalIds) as MediaItem['externalIds'])
+            : null,
+        }),
+      ),
     );
 
     const items = await this.items.findBy({ scanId: scan.id });
@@ -216,8 +273,8 @@ export class ScanService {
     const now = new Date();
     const toSave: Recommendation[] = [];
     for (const item of items) {
-      const key = `${item.sourceId}:${item.providerItemId}`;
-      if (protectedSet.has(key) || dismissed.has(key)) continue;
+      const keys = this.itemKeys(item);
+      if (keys.some((k) => protectedSet.has(k) || dismissed.has(k))) continue;
       if (item.labels.some((l) => l.toLowerCase() === KEEP_LABEL)) continue;
       const caps = capsBySource.get(item.sourceId);
       if (!caps) continue;
