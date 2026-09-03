@@ -1,6 +1,6 @@
 {
   "name": "media-purge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Rule-based media cleanup utility for Plex on unraid — scan, recommend, and safely reclaim storage.",
   "license": "MIT",
@@ -16,6 +16,7 @@
     "dev:web": "npm start --workspace apps/web",
     "build": "npm run build --workspace apps/api && npm run build --workspace apps/web",
     "test": "npm test --workspace apps/api",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "lint": "npm run lint --workspace apps/api"
   },
   "devDependencies": {

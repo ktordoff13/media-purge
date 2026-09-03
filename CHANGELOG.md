@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to Media Purge are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/) (pre-1.0: minor = new features,
+patch = fixes only).
+
+Docker images for each release are published to GHCR as `:X.Y.Z` and `:X.Y`
+tags; `:latest` tracks the `main` branch.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-09-03
+
+### Added
+
+- **Downgrade instead of delete.** Recommendations now offer a third action for
+  items managed by Radarr/Sonarr: instead of deleting, switch the entry to a
+  smaller quality profile you pick and trigger a search, so the *arr replaces
+  the file with a smaller release (e.g. a 40 GB 4K remux → a few-GB 1080p
+  encode). Media Purge never touches the files itself; the next scan detects
+  the smaller file, marks the recommendation **downgraded**, and credits the
+  freed space to the dashboard's reclaimed-storage counter. Configure it under
+  **Settings → Integrations → "Downgrade" quality profile** — the action stays
+  hidden until a profile is picked, and dry-run mode is honored. See
+  [docs/downgrade.md](docs/downgrade.md), including the one rule that matters:
+  the chosen profile must **disallow** the item's current quality.
+- New recommendation statuses `downgrading` / `downgraded` (filterable on the
+  Recommendations page), new activity events `downgrade.requested` /
+  `downgrade.completed`, and new API endpoints:
+  `POST /api/v1/recommendations/:id/downgrade`,
+  `GET /api/v1/integrations/{radarr|sonarr}/quality-profiles`. The bulk
+  endpoint accepts the `downgrade` action.
+- This changelog, and versioned releases: tagged versions publish
+  `ghcr.io/ktordoff13/media-purge:X.Y` / `:X.Y.Z` images and a GitHub Release
+  with these notes.
+- CI now guards every push and PR: lint, unit tests, an integration suite
+  running the full downgrade lifecycle against an in-memory database, a build,
+  and an end-to-end smoke test that boots the built API against mock
+  Jellyfin/Radarr servers and walks the whole downgrade loop
+  (`npm run test:e2e`).
+
+### Notes for existing installs
+
+- No breaking changes — the new settings and statuses apply automatically on
+  upgrade, and nothing changes in behavior until you pick a downgrade profile.
+  Rolling back to 0.1.x after using the downgrade action is not supported.
+- Now that versioned tags exist, consider pinning your container to
+  `ghcr.io/ktordoff13/media-purge:0.2` instead of `:latest` so upgrades are
+  opt-in.
+
+## [0.1.0] - 2026-08-17
+
+Initial release: Plex & Jellyfin scanning with aggregated all-user play stats,
+8 tunable rules + custom rule builder, staged deletion pipeline (dry-run
+default, recycle bin, retention window), protected list & `keep` label,
+Sonarr/Radarr unmonitor-on-approve, server maintenance tasks, optional local
+AI regret check, unraid Community Applications template.

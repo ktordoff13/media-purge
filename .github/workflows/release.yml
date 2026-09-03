@@ -1,0 +1,34 @@
+name: GitHub Release
+
+# Tag flow: bump package.json + CHANGELOG.md, commit, then
+#   git tag v0.2.0 && git push origin v0.2.0
+# docker.yml publishes the :0.2.0/:0.2 images; this workflow creates the
+# GitHub Release with the matching CHANGELOG section as its notes.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract this version's changelog section
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found = 1; next }
+            /^## \[/ { found = 0 }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::No CHANGELOG.md entry for version $VERSION — add one before tagging." >&2
+            exit 1
+          fi
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: release-notes.md
