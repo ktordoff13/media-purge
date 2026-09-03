@@ -5,6 +5,12 @@ export interface GeneralSettings {
   retentionDays: number;
   /** Cron expression for scheduled scans, or null to disable. */
   scanCron: string | null;
+  /**
+   * Scans kept in the database; older ones are pruned after each scan (every
+   * scan stores a full library snapshot). Settled/protected decisions and
+   * the activity log are unaffected.
+   */
+  scanRetentionCount: number;
 }
 
 /**
@@ -78,6 +84,7 @@ export const SETTINGS_DEFAULTS: AllSettings = {
     recycleBinDir: process.env.RECYCLE_BIN_DIR ?? '/recycle-bin',
     retentionDays: 30,
     scanCron: null,
+    scanRetentionCount: 20,
   },
   pathMappings: [],
   radarr: {

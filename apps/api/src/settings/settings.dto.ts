@@ -50,6 +50,18 @@ export class GeneralSettingsDto {
   @IsOptional()
   @IsString()
   scanCron: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Scans kept in the database; older ones are pruned after each scan. Settled decisions and the activity log are unaffected.',
+    example: 20,
+    minimum: 2,
+  })
+  @Type(() => Number)
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  scanRetentionCount: number = 20;
 }
 
 export class PathMappingDto {

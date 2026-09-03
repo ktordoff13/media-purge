@@ -37,8 +37,9 @@
     @if (purge.active()) {
       <div class="purge-progress">
         <div class="purge-label">
-          <mat-icon inline>delete_sweep</mat-icon>
-          Purging {{ purge.done() + 1 <= purge.total() ? purge.done() + 1 : purge.total() }} of {{ purge.total() }}
+          <mat-icon inline>{{ purge.current()?.action === 'downgrade' ? 'compress' : 'delete_sweep' }}</mat-icon>
+          {{ purge.current()?.action === 'downgrade' ? 'Downgrading' : 'Purging' }}
+          {{ purge.done() + 1 <= purge.total() ? purge.done() + 1 : purge.total() }} of {{ purge.total() }}
           <span class="purge-spacer"></span>
           <button
             class="purge-cancel"

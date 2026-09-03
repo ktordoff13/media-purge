@@ -10,6 +10,33 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-09-03
+
+### Added
+
+- **Scan history pruning.** Every scan stores a full library snapshot, so the
+  database previously grew without bound. Scans beyond a configurable
+  retention (Settings → General → "Scans to keep", default 20) are now pruned
+  after each scan. A scan is kept while it still has live work attached
+  (files in the recycle bin, a pending downgrade). Dismissals, downgrades,
+  protections, and the activity log are never pruned.
+- **Durable decisions.** Dismissed and downgraded verdicts now live in their
+  own `settled_item` table keyed by external ids as well as provider ids —
+  they survive scan pruning *and* the media server re-creating an item under
+  a new id. Protected items also capture external ids now (existing
+  protections are backfilled automatically on upgrade).
+- **Downgrades run through the server-side job queue** — the same one
+  approvals use. The click returns instantly, the sidenav shows
+  "Downgrading… file N of M" progress, the batch survives closed tabs and
+  container restarts, and no HTTP client can time out during a minutes-long
+  file move again. (`POST /api/v1/recommendations/queue` accepts
+  `action: "downgrade"`; the synchronous per-item endpoint still exists.)
+
+### Changed
+
+- SQLite now runs in WAL mode with a busy timeout, so the UI stays responsive
+  while a scan's write bursts are in flight.
+
 ## [0.2.3] - 2026-09-03
 
 ### Fixed

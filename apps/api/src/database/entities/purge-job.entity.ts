@@ -26,6 +26,10 @@ export class PurgeJob {
   @Column()
   title: string;
 
+  /** What the queue does with the recommendation when the job runs. */
+  @Column({ type: 'varchar', default: 'approve' })
+  action: 'approve' | 'downgrade';
+
   @Column({ type: 'varchar', default: 'queued' })
   status: PurgeJobStatus;
 

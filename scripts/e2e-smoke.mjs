@@ -227,8 +227,16 @@ try {
 
   await api('PUT', '/settings/general', { dryRun: false, recycleBinDir: binDir, retentionDays: 30, scanCron: null });
 
-  const real = await api('POST', `/recommendations/${recId}/downgrade`);
-  check('real downgrade parks the original and reports the search', real.status === 201 && real.json.dryRun === false && real.json.message.includes('parked in the recycle bin'), JSON.stringify(real.json));
+  // the UI path: downgrade through the server-side job queue
+  const q = await api('POST', '/recommendations/queue', { ids: [recId], action: 'downgrade' });
+  check('downgrade lands in the job queue', q.json.pendingIds.includes(recId) || q.json.active, JSON.stringify(q.json));
+  for (let i = 0; i < 120; i++) {
+    const { json } = await api('GET', '/recommendations/queue');
+    if (!json.active) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const jobState = await api('GET', '/recommendations/queue');
+  check('queue drained without failures', jobState.json.active === false && jobState.json.failed === 0, JSON.stringify(jobState.json));
   check('original 4K file left the library into the bin', !existsSync(path4k), 'file still in media dir');
   const put = radarrCalls.find((c) => c.method === 'PUT' && c.path === '/api/v3/movie/11');
   check('Radarr movie switched to profile 2 and re-monitored', put?.body.qualityProfileId === 2 && put?.body.monitored === true, JSON.stringify(put?.body));

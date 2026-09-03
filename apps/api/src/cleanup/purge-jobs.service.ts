@@ -2,7 +2,10 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { PurgeJob } from '../database/entities/purge-job.entity';
-import { Recommendation } from '../database/entities/recommendation.entity';
+import {
+  Recommendation,
+  RecommendationStatus,
+} from '../database/entities/recommendation.entity';
 import { CleanupService } from './cleanup.service';
 
 export interface PurgeQueueState {
@@ -16,6 +19,7 @@ export interface PurgeQueueState {
   current: {
     recommendationId: number;
     title: string;
+    action: 'approve' | 'downgrade';
     /** Per-file progress within this item, when it has more than one file. */
     fileProgress: { done: number; total: number } | null;
   } | null;
@@ -71,7 +75,10 @@ export class PurgeJobsService implements OnModuleInit {
     }
   }
 
-  async enqueue(recommendationIds: number[]): Promise<PurgeQueueState> {
+  async enqueue(
+    recommendationIds: number[],
+    action: 'approve' | 'downgrade' = 'approve',
+  ): Promise<PurgeQueueState> {
     const pending = await this.jobs.find({
       where: { status: In(['queued', 'processing']) },
     });
@@ -81,8 +88,11 @@ export class PurgeJobsService implements OnModuleInit {
     );
 
     if (freshIds.length) {
+      // Downgrades may also be retried while pending ('downgrading').
+      const statuses: RecommendationStatus[] =
+        action === 'downgrade' ? ['open', 'downgrading'] : ['open'];
       const recs = await this.recs.find({
-        where: { id: In(freshIds), status: 'open' },
+        where: { id: In(freshIds), status: In(statuses) },
         relations: { mediaItem: true },
       });
       if (recs.length) {
@@ -91,11 +101,12 @@ export class PurgeJobsService implements OnModuleInit {
             this.jobs.create({
               recommendationId: r.id,
               title: r.mediaItem.title,
+              action,
             }),
           ),
         );
         this.logger.log(
-          `Enqueued ${recs.length} approval(s): ${recs.map((r) => `"${r.mediaItem.title}"`).join(', ')}`,
+          `Enqueued ${recs.length} ${action}(s): ${recs.map((r) => `"${r.mediaItem.title}"`).join(', ')}`,
         );
         if (this.draining) {
           this.total += recs.length;
@@ -166,20 +177,28 @@ export class PurgeJobsService implements OnModuleInit {
         this.current = {
           recommendationId: job.recommendationId,
           title: job.title,
+          action: job.action,
           fileProgress: null,
         };
         await this.jobs.update(job.id, { status: 'processing' });
         this.logger.log(
-          `Purge job ${job.id}: approving "${job.title}" (recommendation ${job.recommendationId})`,
+          `Purge job ${job.id}: ${job.action === 'downgrade' ? 'downgrading' : 'approving'} "${job.title}" (recommendation ${job.recommendationId})`,
         );
         const started = Date.now();
         try {
-          const res = await this.cleanup.approve(
-            job.recommendationId,
-            (done, total) => {
-              if (this.current) this.current.fileProgress = { done, total };
-            },
-          );
+          const onFileProgress = (done: number, total: number) => {
+            if (this.current) this.current.fileProgress = { done, total };
+          };
+          const res =
+            job.action === 'downgrade'
+              ? await this.cleanup.downgrade(
+                  job.recommendationId,
+                  onFileProgress,
+                )
+              : await this.cleanup.approve(
+                  job.recommendationId,
+                  onFileProgress,
+                );
           if (res.dryRun) this.dryRun++;
           this.logger.log(
             `Purge job ${job.id}: done in ${Math.round((Date.now() - started) / 1000)}s — ${res.message}`,

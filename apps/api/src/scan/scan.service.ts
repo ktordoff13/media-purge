@@ -5,6 +5,7 @@ import { Scan } from '../database/entities/scan.entity';
 import { MediaItem } from '../database/entities/media-item.entity';
 import { MediaSource } from '../database/entities/media-source.entity';
 import { ProtectedItem } from '../database/entities/protected-item.entity';
+import { SettledItem } from '../database/entities/settled-item.entity';
 import { Recommendation } from '../database/entities/recommendation.entity';
 import { ProviderRegistry } from '../providers/provider-registry.service';
 import { RemoteMediaItem } from '../providers/media-server-provider.interface';
@@ -15,6 +16,7 @@ import {
 } from '../rules/rules.service';
 import { ActivityService } from '../activity/activity.service';
 import { AiAdvisorService } from '../ai/ai-advisor.service';
+import { SettingsService } from '../settings/settings.service';
 import { gb } from '../rules/rule.interface';
 
 @Injectable()
@@ -31,10 +33,13 @@ export class ScanService {
     private readonly recommendations: Repository<Recommendation>,
     @InjectRepository(ProtectedItem)
     private readonly protectedItems: Repository<ProtectedItem>,
+    @InjectRepository(SettledItem)
+    private readonly settledItems: Repository<SettledItem>,
     private readonly registry: ProviderRegistry,
     private readonly rules: RulesService,
     private readonly activity: ActivityService,
     private readonly aiAdvisor: AiAdvisorService,
+    private readonly settings: SettingsService,
   ) {}
 
   get isRunning(): boolean {
@@ -116,6 +121,11 @@ export class ScanService {
       finishedAt: new Date(),
     });
     await this.aiAdvisor.adviseAfterScan(scan.id);
+    try {
+      await this.pruneOldScans();
+    } catch (err) {
+      this.logger.error(`Scan pruning failed: ${(err as Error).message}`);
+    }
     await this.activity.log(
       'scan.completed',
       `Scan #${scan.id} finished: ${itemCount} items, ${count} recommendations, ${gb(bytes)} reclaimable`,
@@ -177,6 +187,60 @@ export class ScanService {
     }
   }
 
+  /**
+   * Keep the database bounded: every scan stores a full copy of the library,
+   * so scans beyond the configured retention are deleted (their items and
+   * recommendations cascade away; settled/protected decisions live in their
+   * own tables and the activity log keeps the audit trail). A scan is kept
+   * while any of its recommendations still has live work attached — a
+   * pending downgrade, or files sitting in the recycle bin — because
+   * deleting those rows would cascade away the bin bookkeeping while the
+   * files are still on disk.
+   */
+  private async pruneOldScans(): Promise<void> {
+    const general = await this.settings.get('general');
+    const keep = Math.max(2, general.scanRetentionCount);
+    const recent = await this.scans.find({
+      order: { id: 'DESC' },
+      take: keep,
+      select: { id: true },
+    });
+    if (recent.length < keep) return;
+    const cutoff = recent[recent.length - 1].id;
+    const candidates = await this.scans
+      .createQueryBuilder('s')
+      .where('s.id < :cutoff', { cutoff })
+      .getMany();
+    let pruned = 0;
+    let blocked = 0;
+    for (const old of candidates) {
+      const blocking = await this.recommendations
+        .createQueryBuilder('r')
+        .where('r.scanId = :id', { id: old.id })
+        .andWhere(
+          "(r.status = 'downgrading' OR EXISTS (SELECT 1 FROM recycle_bin_entry b WHERE b.recommendationId = r.id AND b.status = 'binned'))",
+        )
+        .getCount();
+      if (blocking > 0) {
+        blocked++;
+        continue;
+      }
+      await this.scans.delete(old.id);
+      pruned++;
+    }
+    if (pruned) {
+      this.logger.log(
+        `Pruned ${pruned} old scan(s) beyond the last ${keep}` +
+          (blocked ? ` (${blocked} kept: live work attached)` : ''),
+      );
+      await this.activity.log(
+        'scan.pruned',
+        `Pruned ${pruned} old scan(s) beyond the last ${keep} — settled decisions and this audit trail are unaffected`,
+        { pruned, blocked, keep },
+      );
+    }
+  }
+
   /** Find an item in this scan by any of another item's external ids. */
   private async findByExternalIds(
     scanId: number,
@@ -223,37 +287,15 @@ export class ScanService {
     );
     const customRules = await this.rules.getEnabledCustomRules();
     const protectedSet = new Set(
-      (await this.protectedItems.find()).map(
-        (p) => `${p.sourceId}:${p.providerItemId}`,
-      ),
+      (await this.protectedItems.find()).flatMap((p) => this.itemKeys(p)),
     );
     // Respect earlier decisions: an item the user rejected stays rejected,
     // and an item they chose to downgrade (pending or confirmed) is settled —
-    // re-suggesting its deletion would second-guess the user. Keyed by both
-    // provider item id and external ids (see itemKeys).
+    // re-suggesting its deletion would second-guess the user. The durable
+    // settled_item table survives scan pruning; keys cover both the provider
+    // item id and external ids (see itemKeys).
     const dismissed = new Set(
-      (
-        await this.recommendations
-          .createQueryBuilder('r')
-          .innerJoin('r.mediaItem', 'mi')
-          .select('mi.sourceId', 'sourceId')
-          .addSelect('mi.providerItemId', 'providerItemId')
-          .addSelect('mi.externalIds', 'externalIds')
-          .where("r.status IN ('dismissed', 'downgrading', 'downgraded')")
-          .getRawMany<{
-            sourceId: number;
-            providerItemId: string;
-            externalIds: string | null;
-          }>()
-      ).flatMap((row) =>
-        this.itemKeys({
-          sourceId: row.sourceId,
-          providerItemId: row.providerItemId,
-          externalIds: row.externalIds
-            ? (JSON.parse(row.externalIds) as MediaItem['externalIds'])
-            : null,
-        }),
-      ),
+      (await this.settledItems.find()).flatMap((s) => this.itemKeys(s)),
     );
 
     const items = await this.items.findBy({ scanId: scan.id });

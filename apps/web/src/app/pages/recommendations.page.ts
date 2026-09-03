@@ -360,19 +360,10 @@ export class RecommendationsPage implements OnInit {
   }
 
   downgrade(rec: Recommendation): void {
-    if (this.acting().has(rec.id)) return;
-    this.setActing(rec.id, true);
-    this.api.downgrade(rec.id).subscribe({
-      next: (res) => {
-        this.setActing(rec.id, false);
-        this.snack.open(res.message, 'OK', { duration: 8000 });
-        if (!res.dryRun) this.load();
-      },
-      error: (err) => {
-        this.setActing(rec.id, false);
-        this.snack.open(err?.error?.message ?? 'Downgrade failed', 'OK', { duration: 8000 });
-      },
-    });
+    // Runs through the server-side queue: the park step can take minutes for
+    // a big remux, so the click returns immediately and progress shows in
+    // the sidenav — same as approvals.
+    this.purge.enqueue([rec.id], 'downgrade');
   }
 
   dismiss(rec: Recommendation): void {

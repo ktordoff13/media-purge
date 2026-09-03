@@ -14,6 +14,7 @@ const TYPE_ICONS: Record<string, string> = {
   'scan.started': 'radar',
   'scan.completed': 'radar',
   'scan.failed': 'error',
+  'scan.pruned': 'auto_delete',
   'recommendation.created': 'lightbulb',
   'recommendation.approved': 'check_circle',
   'recommendation.dismissed': 'do_not_disturb_on',

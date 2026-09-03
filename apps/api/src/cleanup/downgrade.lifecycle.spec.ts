@@ -13,6 +13,7 @@ import { Recommendation } from '../database/entities/recommendation.entity';
 import { RecycleBinEntry } from '../database/entities/recycle-bin-entry.entity';
 import { RuleConfig } from '../database/entities/rule-config.entity';
 import { Scan } from '../database/entities/scan.entity';
+import { SettledItem } from '../database/entities/settled-item.entity';
 import { ActivityService } from '../activity/activity.service';
 import { ArrService, DowngradeBegin } from '../arr/arr.service';
 import { AiAdvisorService } from '../ai/ai-advisor.service';
@@ -25,6 +26,7 @@ import { RulesService } from '../rules/rules.service';
 import { SettingsService } from '../settings/settings.service';
 import { SETTINGS_DEFAULTS } from '../settings/settings.types';
 import { CleanupService } from './cleanup.service';
+import { PurgeJobsService } from './purge-jobs.service';
 import { ScanService } from '../scan/scan.service';
 
 /**
@@ -107,6 +109,7 @@ describe('Downgrade lifecycle', () => {
         RecycleBinEntry,
         RuleConfig,
         Scan,
+        SettledItem,
       ],
     });
     await ds.initialize();
@@ -137,6 +140,9 @@ describe('Downgrade lifecycle', () => {
     cleanup = new CleanupService(
       ds.getRepository(Recommendation),
       ds.getRepository(RecycleBinEntry),
+      ds.getRepository(SettledItem),
+      ds.getRepository(ProtectedItem),
+      ds.getRepository(MediaItem),
       settings,
       activity,
       arrStub,
@@ -195,10 +201,12 @@ describe('Downgrade lifecycle', () => {
       ds.getRepository(MediaSource),
       ds.getRepository(Recommendation),
       ds.getRepository(ProtectedItem),
+      ds.getRepository(SettledItem),
       registry,
       rules,
       activity,
       aiStub,
+      settings,
     );
 
     await ds.getRepository(MediaSource).save(
@@ -395,5 +403,68 @@ describe('Downgrade lifecycle', () => {
       7,
     );
     expect((await recs.findOneBy({ id: rec2.id }))!.status).toBe('restored');
+  });
+
+  it('prunes old scans while decisions stay durable', async () => {
+    await settings.set('general', {
+      ...SETTINGS_DEFAULTS.general,
+      recycleBinDir: binDir,
+      dryRun: false,
+      scanRetentionCount: 2,
+    });
+
+    // The restore above un-settled the item, so it is suggestible again.
+    await runScan();
+    const open = await openRecs();
+    expect(open).toHaveLength(1);
+    await cleanup.dismiss(open[0].id);
+
+    // The next scan prunes everything beyond the last two (no binned files
+    // or pending downgrades remain to block it) — and the dismissal, which
+    // lives in settled_item rather than in the pruned recommendations, still
+    // suppresses the item.
+    await runScan();
+    expect(await openRecs()).toHaveLength(0);
+    expect(await ds.getRepository(Scan).count()).toBeLessThanOrEqual(2);
+    expect(await ds.getRepository(MediaItem).count()).toBeLessThanOrEqual(2);
+    const settledRows = await ds.getRepository(SettledItem).find();
+    expect(settledRows.some((s) => s.reason === 'dismissed')).toBe(true);
+  });
+
+  it('the queue runs downgrade jobs with progress and completion', async () => {
+    const queue = new PurgeJobsService(
+      ds.getRepository(PurgeJob),
+      ds.getRepository(Recommendation),
+      cleanup,
+    );
+    const recs = ds.getRepository(Recommendation);
+    const latestItem = (
+      await ds.getRepository(MediaItem).find({ order: { id: 'DESC' }, take: 1 })
+    )[0];
+    const rec = await recs.save(
+      recs.create({
+        scanId: latestItem.scanId,
+        mediaItemId: latestItem.id,
+        totalScore: 60,
+        reasons: [],
+        sizeBytes: 40 * GB,
+        status: 'open',
+      }),
+    );
+    writeFileSync(moviePath, 'bytes to park');
+    arrBegin.mockResolvedValue(BEGIN);
+    arrFinish.mockResolvedValue(`${BEGIN.note} and triggered a search`);
+
+    await queue.enqueue([rec.id], 'downgrade');
+    for (let i = 0; i < 200 && (await queue.state()).active; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+
+    expect((await recs.findOneBy({ id: rec.id }))!.status).toBe('downgrading');
+    const job = await ds
+      .getRepository(PurgeJob)
+      .findOneBy({ recommendationId: rec.id });
+    expect(job!.action).toBe('downgrade');
+    expect(job!.status).toBe('done');
   });
 });

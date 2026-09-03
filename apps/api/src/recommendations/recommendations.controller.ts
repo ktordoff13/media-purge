@@ -12,7 +12,7 @@ import {
 import { ApiOperation, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ArrayNotEmpty, IsArray, IsIn } from 'class-validator';
+import { ArrayNotEmpty, IsArray, IsIn, IsOptional } from 'class-validator';
 import { Recommendation } from '../database/entities/recommendation.entity';
 import type { RecommendationStatus } from '../database/entities/recommendation.entity';
 import { MediaItem } from '../database/entities/media-item.entity';
@@ -37,6 +37,16 @@ class QueueApprovalsDto {
   @IsArray()
   @ArrayNotEmpty()
   ids: number[];
+
+  @ApiProperty({
+    enum: ['approve', 'downgrade'],
+    required: false,
+    description:
+      'What the queue does with each recommendation. Default: approve (move to the recycle bin). "downgrade" parks the originals and asks the *arr for a smaller release.',
+  })
+  @IsOptional()
+  @IsIn(['approve', 'downgrade'])
+  action: 'approve' | 'downgrade' = 'approve';
 }
 
 @ApiTags('recommendations')
@@ -55,12 +65,12 @@ export class RecommendationsController {
 
   @Post('queue')
   @ApiOperation({
-    summary: 'Queue recommendations for approval',
+    summary: 'Queue recommendations for approval or downgrade',
     description:
-      'Enqueues approvals to run server-side, one at a time — the batch keeps going if the browser closes and resumes after a container restart. Returns the queue state.',
+      'Enqueues the work to run server-side, one at a time — file moves can take minutes, and the batch keeps going if the browser closes and resumes after a container restart. Returns the queue state.',
   })
   queueApprovals(@Body() dto: QueueApprovalsDto) {
-    return this.purgeJobs.enqueue(dto.ids);
+    return this.purgeJobs.enqueue(dto.ids, dto.action);
   }
 
   @Get('queue')
@@ -213,6 +223,7 @@ export class RecommendationsController {
           sourceId: item.sourceId,
           providerItemId: item.providerItemId,
           title: item.title,
+          externalIds: item.externalIds ?? null,
         }),
       );
     }

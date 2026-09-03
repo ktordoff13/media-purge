@@ -151,6 +151,11 @@ interface EditableSource extends Partial<MediaSource> {
                     <input matInput [ngModel]="g.scanCron" (ngModelChange)="g.scanCron = $event || null" (change)="saveGeneral()" placeholder="0 3 * * 0" />
                     <mat-icon matSuffix matTooltip="Standard 5-field cron, e.g. '0 3 * * 0' = Sundays 03:00. Empty = disabled.">schedule</mat-icon>
                   </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Scans to keep</mat-label>
+                    <input matInput type="number" min="2" [(ngModel)]="g.scanRetentionCount" (change)="saveGeneral()" />
+                    <mat-icon matSuffix matTooltip="Each scan stores a full library snapshot; older scans are pruned to keep the database lean. Dismissals, downgrades, protections, and the activity log are never pruned.">history</mat-icon>
+                  </mat-form-field>
                 </div>
               </div>
             }
@@ -581,6 +586,7 @@ export class SettingsPage implements OnInit {
     if (!g) return;
     // Number inputs can hand back null/strings; never let that block a save.
     g.retentionDays = Math.max(1, Math.round(Number(g.retentionDays)) || 30);
+    g.scanRetentionCount = Math.max(2, Math.round(Number(g.scanRetentionCount)) || 20);
     this.api.saveGeneral(g).subscribe({
       next: () => {
         this.general.set({ ...g });

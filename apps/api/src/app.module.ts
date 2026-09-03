@@ -75,6 +75,13 @@ const webDist =
       // v1 ships with synchronize on SQLite; swap for generated migrations
       // once the schema stabilizes.
       synchronize: true,
+      // WAL lets the UI read while a scan's write bursts are in flight
+      // (default rollback-journal mode blocks readers during writes).
+      prepareDatabase: (db: { pragma: (statement: string) => unknown }) => {
+        db.pragma('journal_mode = WAL');
+        db.pragma('synchronous = NORMAL');
+        db.pragma('busy_timeout = 5000');
+      },
     }),
     ScheduleModule.forRoot(),
     ...(existsSync(webDist)

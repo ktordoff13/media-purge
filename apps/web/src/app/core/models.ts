@@ -133,6 +133,8 @@ export interface GeneralSettings {
   recycleBinDir: string;
   retentionDays: number;
   scanCron: string | null;
+  /** Scans kept in the database; older ones are pruned after each scan. */
+  scanRetentionCount: number;
 }
 
 export interface PathMapping {
@@ -150,6 +152,7 @@ export interface PurgeQueueState {
     | {
         recommendationId: number;
         title: string;
+        action: 'approve' | 'downgrade';
         fileProgress: { done: number; total: number } | null;
       }
     | null;

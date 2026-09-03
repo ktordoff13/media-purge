@@ -92,8 +92,8 @@ export class ApiService {
       { ids, action },
     );
   }
-  purgeEnqueue(ids: number[]): Observable<PurgeQueueState> {
-    return this.http.post<PurgeQueueState>(`${BASE}/recommendations/queue`, { ids });
+  purgeEnqueue(ids: number[], action: 'approve' | 'downgrade' = 'approve'): Observable<PurgeQueueState> {
+    return this.http.post<PurgeQueueState>(`${BASE}/recommendations/queue`, { ids, action });
   }
   purgeQueue(): Observable<PurgeQueueState> {
     return this.http.get<PurgeQueueState>(`${BASE}/recommendations/queue`);

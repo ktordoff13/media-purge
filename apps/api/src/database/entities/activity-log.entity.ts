@@ -10,6 +10,7 @@ export type ActivityType =
   | 'scan.started'
   | 'scan.completed'
   | 'scan.failed'
+  | 'scan.pruned'
   | 'recommendation.created'
   | 'recommendation.approved'
   | 'recommendation.dismissed'

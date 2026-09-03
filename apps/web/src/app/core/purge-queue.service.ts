@@ -32,13 +32,13 @@ export class PurgeQueueService {
     this.refresh();
   }
 
-  enqueue(ids: number[]): void {
+  enqueue(ids: number[], action: 'approve' | 'downgrade' = 'approve'): void {
     if (!ids.length) return;
-    this.api.purgeEnqueue(ids).subscribe({
+    this.api.purgeEnqueue(ids, action).subscribe({
       next: (s) => this.apply(s),
       error: (err) =>
         this.snack.open(
-          (err as { error?: { message?: string } })?.error?.message ?? 'Failed to queue approvals',
+          (err as { error?: { message?: string } })?.error?.message ?? `Failed to queue ${action}s`,
           'OK',
           { duration: 8000 },
         ),

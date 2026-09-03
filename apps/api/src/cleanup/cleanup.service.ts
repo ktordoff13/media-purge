@@ -4,10 +4,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { Recommendation } from '../database/entities/recommendation.entity';
@@ -15,13 +16,16 @@ import {
   MovedFile,
   RecycleBinEntry,
 } from '../database/entities/recycle-bin-entry.entity';
+import { SettledItem } from '../database/entities/settled-item.entity';
+import { ProtectedItem } from '../database/entities/protected-item.entity';
+import { MediaItem } from '../database/entities/media-item.entity';
 import { SettingsService } from '../settings/settings.service';
 import { ActivityService } from '../activity/activity.service';
 import { ArrService, DowngradeBegin } from '../arr/arr.service';
 import { gb } from '../rules/rule.interface';
 
 @Injectable()
-export class CleanupService {
+export class CleanupService implements OnModuleInit {
   private readonly logger = new Logger(CleanupService.name);
 
   constructor(
@@ -29,10 +33,93 @@ export class CleanupService {
     private readonly recs: Repository<Recommendation>,
     @InjectRepository(RecycleBinEntry)
     private readonly bin: Repository<RecycleBinEntry>,
+    @InjectRepository(SettledItem)
+    private readonly settled: Repository<SettledItem>,
+    @InjectRepository(ProtectedItem)
+    private readonly protectedItems: Repository<ProtectedItem>,
+    @InjectRepository(MediaItem)
+    private readonly items: Repository<MediaItem>,
     private readonly settings: SettingsService,
     private readonly activity: ActivityService,
     private readonly arr: ArrService,
   ) {}
+
+  /**
+   * Backfill the durable decision tables from data written by older
+   * versions. Idempotent; runs at every startup, does nothing once caught up.
+   */
+  async onModuleInit(): Promise<void> {
+    const decided = await this.recs.find({
+      where: [
+        { status: 'dismissed' },
+        { status: 'downgrading' },
+        { status: 'downgraded' },
+      ],
+      relations: { mediaItem: true },
+    });
+    let added = 0;
+    for (const rec of decided) {
+      const created = await this.settle(
+        rec.mediaItem,
+        rec.status === 'dismissed' ? 'dismissed' : 'downgraded',
+      );
+      if (created) added++;
+    }
+    if (added)
+      this.logger.log(
+        `Backfilled ${added} settled item(s) from recommendation history`,
+      );
+
+    // Older protections lack external ids; capture them from scan data.
+    const bare = await this.protectedItems.findBy({ externalIds: IsNull() });
+    for (const p of bare) {
+      const item = await this.items.findOne({
+        where: { sourceId: p.sourceId, providerItemId: p.providerItemId },
+        order: { id: 'DESC' },
+      });
+      if (item && Object.keys(item.externalIds ?? {}).length) {
+        await this.protectedItems.update(p.id, {
+          externalIds: item.externalIds,
+        });
+      }
+    }
+  }
+
+  /**
+   * Record a settled decision durably (survives scan pruning and the media
+   * server re-creating the item). Returns whether a new row was created.
+   */
+  private async settle(
+    item: MediaItem,
+    reason: 'dismissed' | 'downgraded',
+  ): Promise<boolean> {
+    const existing = await this.settled.findOneBy({
+      sourceId: item.sourceId,
+      providerItemId: item.providerItemId,
+    });
+    if (existing) {
+      if (existing.reason !== reason)
+        await this.settled.update(existing.id, { reason });
+      return false;
+    }
+    await this.settled.save(
+      this.settled.create({
+        sourceId: item.sourceId,
+        providerItemId: item.providerItemId,
+        externalIds: item.externalIds ?? {},
+        title: item.title,
+        reason,
+      }),
+    );
+    return true;
+  }
+
+  private async unsettle(item: MediaItem): Promise<void> {
+    await this.settled.delete({
+      sourceId: item.sourceId,
+      providerItemId: item.providerItemId,
+    });
+  }
 
   /**
    * Approve a recommendation: unmonitor in Radarr/Sonarr (when configured),
@@ -185,6 +272,7 @@ export class CleanupService {
    */
   async downgrade(
     recommendationId: number,
+    onFileProgress?: (done: number, total: number) => void,
   ): Promise<{ dryRun: boolean; message: string }> {
     // The park step can take minutes for a big remux; a client that times
     // out and retries meanwhile must not start a second move of the same
@@ -196,7 +284,7 @@ export class CleanupService {
     }
     this.approving.add(recommendationId);
     try {
-      return await this.doDowngrade(recommendationId);
+      return await this.doDowngrade(recommendationId, onFileProgress);
     } finally {
       this.approving.delete(recommendationId);
     }
@@ -204,6 +292,7 @@ export class CleanupService {
 
   private async doDowngrade(
     recommendationId: number,
+    onFileProgress?: (done: number, total: number) => void,
   ): Promise<{ dryRun: boolean; message: string }> {
     const rec = await this.recs.findOne({
       where: { id: recommendationId },
@@ -292,6 +381,7 @@ export class CleanupService {
         item.title,
         toMove,
         general.recycleBinDir,
+        onFileProgress,
       );
       entry = await this.bin.save(
         this.bin.create({
@@ -319,6 +409,7 @@ export class CleanupService {
       status: 'downgrading',
       resolvedAt: new Date(),
     });
+    await this.settle(item, 'downgraded');
     await this.activity.log(
       'downgrade.requested',
       `Downgrade requested for "${item.title}" (${gb(Number(item.sizeBytes))} parked in the recycle bin) — ${arrNote}`,
@@ -354,6 +445,7 @@ export class CleanupService {
       status: 'dismissed',
       resolvedAt: new Date(),
     });
+    await this.settle(rec.mediaItem, 'dismissed');
     await this.activity.log(
       'recommendation.dismissed',
       `Dismissed suggestion for "${rec.mediaItem.title}"`,
@@ -404,6 +496,8 @@ export class CleanupService {
           entry.previousQualityProfileId,
         );
         if (revertNote) this.logger.log(`"${entry.title}": ${revertNote}`);
+        // The user changed their mind — the item may be suggested again.
+        await this.unsettle(rec.mediaItem);
       }
     }
     await this.activity.log(
