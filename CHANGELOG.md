@@ -10,6 +10,15 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-09-03
+
+### Fixed
+
+- A downgrade's minutes-long file move is now guarded against concurrent
+  requests, the same way approvals are: a client that times out and retries
+  while the park step is still running gets a 409 instead of starting a
+  second move of the same files.
+
 ## [0.2.1] - 2026-09-03
 
 ### Fixed

@@ -186,6 +186,25 @@ export class CleanupService {
   async downgrade(
     recommendationId: number,
   ): Promise<{ dryRun: boolean; message: string }> {
+    // The park step can take minutes for a big remux; a client that times
+    // out and retries meanwhile must not start a second move of the same
+    // files. Same guard approve() uses.
+    if (this.approving.has(recommendationId)) {
+      throw new ConflictException(
+        `Recommendation ${recommendationId} is already being processed — the files are on their way to the recycle bin`,
+      );
+    }
+    this.approving.add(recommendationId);
+    try {
+      return await this.doDowngrade(recommendationId);
+    } finally {
+      this.approving.delete(recommendationId);
+    }
+  }
+
+  private async doDowngrade(
+    recommendationId: number,
+  ): Promise<{ dryRun: boolean; message: string }> {
     const rec = await this.recs.findOne({
       where: { id: recommendationId },
       relations: { mediaItem: true },

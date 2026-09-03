@@ -288,6 +288,26 @@ describe('Downgrade lifecycle', () => {
     expect(rec!.status).toBe('downgrading');
   });
 
+  it('a concurrent downgrade of the same recommendation is rejected, not double-run', async () => {
+    // Hold the first call open at the *arr step and fire a second one.
+    let release!: (v: DowngradeBegin) => void;
+    arrBegin.mockImplementationOnce(
+      () => new Promise<DowngradeBegin>((r) => (release = r)),
+    );
+    const callsBefore = arrBegin.mock.calls.length;
+    const first = cleanup.downgrade(recId);
+    // The mutex engages synchronously, so the duplicate is rejected even
+    // while the first call is still working through its earlier steps.
+    await expect(cleanup.downgrade(recId)).rejects.toThrow(
+      /already being processed/,
+    );
+    while (arrBegin.mock.calls.length === callsBefore) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    release(BEGIN);
+    await first; // completes as a normal retry (files already parked)
+  });
+
   it('a scan that still sees the full-size item leaves it downgrading, and does not re-suggest it', async () => {
     await runScan();
     const rec = await ds.getRepository(Recommendation).findOneBy({ id: recId });
