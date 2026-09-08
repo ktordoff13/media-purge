@@ -249,6 +249,9 @@ export class JellyfinProvider implements MediaServerProvider {
   ): Promise<RemoteMediaItem[]> {
     const users = await this.activeUsers(source);
 
+    // Union across every user: library access can be restricted per user, so
+    // the first user's listing is not necessarily the whole library — anything
+    // only a second user can see would otherwise never be scanned at all.
     const seriesBase = new Map<string, JfItem>();
     for (const user of users) {
       const series = await this.pagedItems(source, {
@@ -260,7 +263,6 @@ export class JellyfinProvider implements MediaServerProvider {
       });
       for (const s of series)
         if (!seriesBase.has(s.Id)) seriesBase.set(s.Id, s);
-      if (seriesBase.size > 0) break; // one user sees the full library; others add nothing
     }
 
     // System-level episode fetch: files, sizes, dates (no user context needed).
@@ -379,7 +381,11 @@ export class JellyfinProvider implements MediaServerProvider {
     if (!ud) return;
     let s = stats.get(key);
     if (!s) stats.set(key, (s = emptyStats()));
-    s.playCount += ud.PlayCount ?? 0;
+    // Jellyfin can report Played=true with PlayCount=0 — marking watched by
+    // hand, a Trakt-style sync, or state migrated from Emby. Counting that
+    // user as one play keeps "never watched" honest: the rules read
+    // playCount === 0 as nobody has ever seen this.
+    s.playCount += Math.max(ud.PlayCount ?? 0, ud.Played ? 1 : 0);
     const last = isoToDate(ud.LastPlayedDate);
     if (last && (!s.lastPlayedAt || last > s.lastPlayedAt))
       s.lastPlayedAt = last;

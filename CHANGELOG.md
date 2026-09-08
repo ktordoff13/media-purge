@@ -10,6 +10,41 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-09-08
+
+### Fixed
+
+- **Jellyfin: items marked as watched were treated as never watched.** Jellyfin
+  can report `Played: true` with `PlayCount: 0` — when someone marks an item
+  watched by hand, when a Trakt-style sync writes the state, or when a library
+  was migrated from Emby. Only `PlayCount` was summed, so those items scored as
+  never played and could be recommended for deletion despite a user having
+  explicitly marked them seen. Each user now contributes at least one play when
+  their state says played. Series were affected the same way (episodes marked
+  played with a zero count left the show at `playCount: 0`), though the
+  watched-episode count was always correct.
+- **Jellyfin: series only a non-first user could see were never scanned.** The
+  series listing stopped at the first user that returned anything, assuming one
+  user always sees the whole library. With per-user library restrictions or
+  parental controls, shows visible only to a later user were missing from the
+  scan entirely — not just their watch stats. Series are now unioned across
+  every enabled user, matching how movies were already handled.
+- **Plex: play history is now fetched newest-first.** The log is returned
+  oldest-first, so a server whose history exceeded the 100,000-entry cap would
+  have kept its oldest plays and dropped the recent ones that decide whether
+  something was watched lately. Hitting the cap now also logs a warning naming
+  the cutoff date instead of truncating silently.
+
+### Notes
+
+- Plex's cross-user aggregation was audited against a live four-account server:
+  all accounts' plays are captured, and of 368 items played only by non-owner
+  accounts, none were flagged "never watched". No Plex behavior change beyond
+  the history ordering above.
+- New regression suite runs the real Jellyfin provider against a mock
+  two-user server covering cross-user counts, the marked-watched quirk,
+  disabled users, and restricted-library series.
+
 ## [0.3.0] - 2026-09-03
 
 ### Added

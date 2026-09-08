@@ -173,12 +173,21 @@ export class PlexProvider implements MediaServerProvider {
       return cached.data;
     let entries: PlexMetadata[] = [];
     try {
+      // Newest first: the log is ascending by default, so a server whose
+      // history exceeds the cap would otherwise keep the oldest plays and
+      // drop the recent ones that decide "watched lately".
       entries = await this.pagedMetadata(
         source,
         'status/sessions/history/all',
-        {},
+        { sort: 'viewedAt:desc' },
         PlexProvider.HISTORY_MAX_ENTRIES,
       );
+      if (entries.length >= PlexProvider.HISTORY_MAX_ENTRIES) {
+        this.logger.warn(
+          `${source.name}: play history hit the ${PlexProvider.HISTORY_MAX_ENTRIES}-entry cap — plays older than ` +
+            `${entries[entries.length - 1]?.viewedAt ? new Date(entries[entries.length - 1].viewedAt! * 1000).toISOString().slice(0, 10) : 'the cutoff'} are not counted`,
+        );
+      }
     } catch (err) {
       this.logger.warn(
         `Play history unavailable on ${source.name} (${(err as Error).message}) — stats fall back to the token owner's account`,
