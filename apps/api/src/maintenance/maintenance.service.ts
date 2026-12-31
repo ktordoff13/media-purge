@@ -214,7 +214,7 @@ export class MaintenanceService {
         `Unhandled Jellyfin operation '${operation}'`,
       );
     const headers = {
-      'X-Emby-Token': source.token,
+      Authorization: `MediaBrowser Token="${source.token}"`, 
       Accept: 'application/json',
     };
     const base = source.baseUrl.replace(/\/$/, '');

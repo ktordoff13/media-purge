@@ -110,7 +110,10 @@ export class JellyfinProvider implements MediaServerProvider {
   }
 
   private headers(source: MediaSource): Record<string, string> {
-    return { 'X-Emby-Token': source.token, Accept: 'application/json' };
+    return {
+      Authorization: `MediaBrowser Token="${source.token}"`,
+      Accept: 'application/json'
+    }; 
   }
 
   async testConnection(source: MediaSource): Promise<ConnectionTestResult> {
