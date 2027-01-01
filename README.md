@@ -11,7 +11,7 @@ Deletion decisions are never made by AI. Every recommendation is produced by pla
 can read, tune, or disable, and every action is written to a permanent activity log: *what* was
 deleted, *when*, and *why*. (There is an optional, purely-for-fun **local** AI advisor — see below.)
 
-![Media Purge dashboard — reclaimable storage, per-library breakdown, and a live purge in progress](docs/screenshot-dashboard.png)
+![Media Purge dashboard — reclaimable storage, reclaimed totals, and per-library breakdown across Plex and Jellyfin](docs/screenshot-dashboard.png)
 
 ## Features
 
