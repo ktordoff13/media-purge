@@ -13,8 +13,9 @@ Run everything from the repo root.
 
 ```bash
 npm run dev        # API :3000 (Swagger /api/docs), web :4200
-npm test           # jest: rules, path mapping, *arr, providers, downgrade lifecycle
-npm run lint       # eslint --fix over apps/api
+npm test           # jest: rules, path mapping, *arr, providers, cleanup/downgrade safety
+npm run test:web   # vitest: Angular core services, interceptor, pipes
+npm run lint       # check-only eslint over apps/api (npm run lint:fix to auto-fix)
 npm run build      # api (tsc) + web (ng build) — required before test:e2e
 npm run test:e2e   # boots the BUILT api against mock Jellyfin/Radarr, walks the downgrade loop
 ```
@@ -47,8 +48,8 @@ when the user asks for one.
    upgrade: what changed, why it matters, and anything to know about existing
    installs. `release.yml` extracts this exact section as the GitHub Release
    body and **fails the build if no section matches the tag**.
-4. **Verify locally before tagging:** `npm run lint && npm test && npm run build
-   && npm run test:e2e`. All four must pass.
+4. **Verify locally before tagging:** `npm run lint && npm test && npm run test:web && npm run build
+   && npm run test:e2e`. All five must pass.
 5. **Commit, tag, push:**
    ```bash
    git commit -m "vX.Y.Z: <summary>"

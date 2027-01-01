@@ -29,8 +29,8 @@ staged, reversible operation:
 If anything goes wrong — no release on your indexers, wrong profile, second
 thoughts — **restore the original from the Recycle Bin page**: the files move
 back and the *arr entry is switched back to its previous profile
-automatically. A stalled attempt can also be retried by hitting Downgrade
-again while the item shows as Downgrading.
+automatically. A stalled attempt can also be retried from the Recommendations
+page by switching Status to **Downgrading** and clicking the retry button.
 
 ## Setup
 
@@ -48,8 +48,8 @@ another 4K file.
 
 ## Caveats
 
-- The *arr must be able to match the item (TMDB id for movies, TVDB id for
-  shows) and the entry must exist in the *arr.
+- The *arr must be able to match the item (TMDB or IMDB id for movies, TVDB id
+  for shows) and the entry must exist in the *arr.
 - There is a gap between parking the original and the replacement finishing
   its download — during it the item is unplayable. Restoring from the recycle
   bin closes the gap at any time.

@@ -21,7 +21,8 @@ Settings → **Media sources** → Add.
   (Dashboard → Advanced → API Keys). Admin is required so watch state can be aggregated across
   every user.
 
-Hit **Test** — you should see the server name and version.
+Hit **Test** — you should see the server name and version. After saving a source, you can also
+click **Load libraries** and pick any **Excluded libraries** you want scans to skip.
 
 ## 3. Path mappings
 
@@ -43,6 +44,7 @@ Recycle Bin page until then.
 Optional:
 
 - **Schedule** — cron expression in Settings → General (e.g. `0 3 * * 0` = Sundays 03:00).
+  Validated on save and applied immediately.
 - **Radarr/Sonarr** — Settings → Integrations; approved items are unmonitored so they don't
   get re-downloaded.
 - **Maintenance** — the Maintenance page can purge Plex's PhotoTranscoder cache and Jellyfin's
@@ -52,5 +54,6 @@ Optional:
   your LAN, enable it in Settings → Integrations with the server URL and model name, and new
   scans get playful "you might regret deleting this" notes on recommendations. Or trigger it
   manually with the "AI regret check" button. Display-only; never changes scores.
-- **API** — full OpenAPI docs at `http://<host>:8484/api/docs`. Set an API key under
-  Settings → Security if the container is reachable beyond your LAN.
+- **API & UI lock** — full OpenAPI docs at `http://<host>:8484/api/docs`. Set an API key under
+  Settings → Security if the container is reachable beyond your LAN; the web UI will prompt for
+  that key once per browser and attach `X-Api-Key` automatically.

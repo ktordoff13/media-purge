@@ -13,7 +13,7 @@ label/tag on the media server, or were previously dismissed.
 | **Never watched, aging** | 0 plays and added > 365 days ago | 40 |
 | **Watched long ago** | played, but last play > 730 days ago | 25 |
 | **Big and unloved** | > 15 GB and ≤ 1 play | 20 |
-| **Duplicate versions** | more than one file version on the server | 30 |
+| **Duplicate versions** | more than one file version on the server (approving bins all copies) | 30 |
 | **Low quality, unwatched** | SD/720p and untouched > 365 days | 15 |
 | **Ended & fully watched series** | show over†, ≥ 90% watched, idle > 365 days | 25 |
 | **Poorly rated, never watched** | rating < 6.0 and 0 plays | 15 |
