@@ -10,6 +10,25 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-01
+
+### Fixed
+
+- **Instant deletes now always remove the item from Recommendations.** With
+  single-mount instant moves, a single-item delete can finish before the
+  enqueue request even returns. Back-to-back single-item deletes both ended at
+  `done: 1`, so the UI missed the completion and left removed items on screen
+  until a manual refresh. The queue now exposes a monotonic `completedSeq`
+  counter so the Recommendations list reloads and shows a toast (or the real
+  error message on failure) every time.
+- **Binned and recently purged items are no longer re-recommended on scan.**
+  Running a scan before Plex empties trash or Jellyfin refreshes its library
+  previously turned stale server records for already-deleted items back into
+  open recommendations. Scans now suppress anything currently in the recycle
+  bin (restoring makes it eligible again) as well as stale ghost records for
+  purged deletions, while still allowing genuinely re-downloaded copies with a
+  newer import date.
+
 ## [0.7.0] - 2027-01-01
 
 ### Added

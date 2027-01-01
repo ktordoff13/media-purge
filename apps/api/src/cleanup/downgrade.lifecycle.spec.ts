@@ -202,6 +202,7 @@ describe('Downgrade lifecycle', () => {
       ds.getRepository(Recommendation),
       ds.getRepository(ProtectedItem),
       ds.getRepository(SettledItem),
+      ds.getRepository(RecycleBinEntry),
       registry,
       rules,
       activity,

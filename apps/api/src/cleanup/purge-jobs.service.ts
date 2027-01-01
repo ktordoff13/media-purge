@@ -14,6 +14,8 @@ export interface PurgeQueueState {
   /** Size of the current batch (resets when the queue drains). */
   total: number;
   done: number;
+  /** Monotonically increasing count of finished jobs; never resets across batches. */
+  completedSeq: number;
   failed: number;
   dryRun: number;
   approved: number;
@@ -48,6 +50,7 @@ export class PurgeJobsService implements OnModuleInit {
   // enqueued on an idle queue and ends when the queue drains.
   private total = 0;
   private done = 0;
+  private completedSeq = 0;
   private failed = 0;
   private dryRun = 0;
   private approved = 0;
@@ -68,6 +71,9 @@ export class PurgeJobsService implements OnModuleInit {
 
   /** Resume work interrupted by a restart. */
   async onModuleInit(): Promise<void> {
+    this.completedSeq = await this.jobs.countBy({
+      status: In(['done', 'failed']),
+    });
     const interrupted = await this.jobs.update(
       { status: 'processing' },
       { status: 'queued' },
@@ -177,6 +183,7 @@ export class PurgeJobsService implements OnModuleInit {
       active,
       total: this.total,
       done: this.done,
+      completedSeq: this.completedSeq,
       failed: this.failed,
       dryRun: this.dryRun,
       approved: this.approved,
@@ -248,6 +255,7 @@ export class PurgeJobsService implements OnModuleInit {
           });
         }
         this.done++;
+        this.completedSeq++;
       }
       this.logger.log(
         `Purge queue drained: ${this.done - this.failed} done, ${this.failed} failed`,

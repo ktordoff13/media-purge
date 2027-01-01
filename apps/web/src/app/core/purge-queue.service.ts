@@ -101,12 +101,26 @@ export class PurgeQueueService {
     const prev = this.lastState;
     this.lastState = s;
 
-    if (prev && s.done !== prev.done) this.completions.update((n) => n + 1);
+    const completedMore =
+      prev !== null &&
+      (s.completedSeq !== undefined && prev.completedSeq !== undefined
+        ? s.completedSeq > prev.completedSeq
+        : s.done !== prev.done);
+
+    if (completedMore) this.completions.update((n) => n + 1);
+
+    if (!s.lastError) this.lastErrorShown = null;
+    let showedError = false;
     if (s.lastError && s.lastError !== this.lastErrorShown) {
       this.lastErrorShown = s.lastError;
       this.snack.open(s.lastError, 'OK', { duration: 8000 });
+      showedError = true;
     }
-    if (prev?.active && !s.active) {
+    if (
+      !s.active &&
+      (prev?.active || completedMore) &&
+      !(showedError && s.failed === s.done && !s.canceled)
+    ) {
       this.snack.open(this.summary(s), 'OK', { duration: 7000 });
     }
 

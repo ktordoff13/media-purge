@@ -80,13 +80,15 @@ describe('BytesPipe & TimeAgoPipe', () => {
 describe('PurgeQueueService canceling & fractional file progress', () => {
   let controller: HttpTestingController;
   let queue: PurgeQueueService;
+  let snackOpen: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    snackOpen = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+        { provide: MatSnackBar, useValue: { open: snackOpen } },
       ],
     });
     controller = TestBed.inject(HttpTestingController);
@@ -96,6 +98,7 @@ describe('PurgeQueueService canceling & fractional file progress', () => {
       active: false,
       total: 0,
       done: 0,
+      completedSeq: 0,
       failed: 0,
       dryRun: 0,
       canceling: false,
@@ -154,5 +157,76 @@ describe('PurgeQueueService canceling & fractional file progress', () => {
     expect(queue.canceling()).toBe(true);
     expect(queue.canceled()).toBe(2);
     expect(queue.progressPercent()).toBe(57);
+  });
+
+  it('reloads list and notifies on consecutive instant single-item moves', () => {
+    expect(queue.completions()).toBe(0);
+
+    // First instant move completes before the POST /queue response returns.
+    queue.enqueue([10]);
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: false,
+      total: 1,
+      done: 1,
+      completedSeq: 1,
+      failed: 0,
+      dryRun: 0,
+      approved: 1,
+      canceling: false,
+      canceled: 0,
+      current: null,
+      pendingIds: [],
+      lastError: null,
+    });
+    expect(queue.completions()).toBe(1);
+    expect(snackOpen).toHaveBeenLastCalledWith(
+      'Moved 1 item(s) to the recycle bin',
+      'OK',
+      expect.any(Object),
+    );
+
+    // Second instant move also returns active: false, done: 1, but completedSeq: 2.
+    queue.enqueue([11]);
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: false,
+      total: 1,
+      done: 1,
+      completedSeq: 2,
+      failed: 0,
+      dryRun: 0,
+      approved: 1,
+      canceling: false,
+      canceled: 0,
+      current: null,
+      pendingIds: [],
+      lastError: null,
+    });
+    expect(queue.completions()).toBe(2);
+    expect(snackOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the specific error message on an instant single-item failure', () => {
+    queue.enqueue([12]);
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: false,
+      total: 1,
+      done: 1,
+      completedSeq: 1,
+      failed: 1,
+      dryRun: 0,
+      approved: 0,
+      canceling: false,
+      canceled: 0,
+      current: null,
+      pendingIds: [],
+      lastError: '"Shameless (US)": None of the item\'s files are reachable',
+    });
+    expect(queue.completions()).toBe(1);
+    expect(snackOpen).toHaveBeenCalledTimes(1);
+    expect(snackOpen).toHaveBeenLastCalledWith(
+      '"Shameless (US)": None of the item\'s files are reachable',
+      'OK',
+      expect.any(Object),
+    );
   });
 });

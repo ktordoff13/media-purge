@@ -6,6 +6,7 @@ import { MediaSource } from '../database/entities/media-source.entity';
 import { Recommendation } from '../database/entities/recommendation.entity';
 import { ProtectedItem } from '../database/entities/protected-item.entity';
 import { SettledItem } from '../database/entities/settled-item.entity';
+import { RecycleBinEntry } from '../database/entities/recycle-bin-entry.entity';
 import { ProvidersModule } from '../providers/providers.module';
 import { RulesModule } from '../rules/rules.module';
 import { AiModule } from '../ai/ai.module';
@@ -22,6 +23,7 @@ import { ScanController, ItemsController } from './scan.controller';
       Recommendation,
       ProtectedItem,
       SettledItem,
+      RecycleBinEntry,
     ]),
     ProvidersModule,
     RulesModule,

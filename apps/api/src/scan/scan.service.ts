@@ -11,6 +11,7 @@ import { MediaItem } from '../database/entities/media-item.entity';
 import { MediaSource } from '../database/entities/media-source.entity';
 import { ProtectedItem } from '../database/entities/protected-item.entity';
 import { SettledItem } from '../database/entities/settled-item.entity';
+import { RecycleBinEntry } from '../database/entities/recycle-bin-entry.entity';
 import { Recommendation } from '../database/entities/recommendation.entity';
 import { ProviderRegistry } from '../providers/provider-registry.service';
 import { RemoteMediaItem } from '../providers/media-server-provider.interface';
@@ -45,6 +46,8 @@ export class ScanService implements OnModuleInit {
     private readonly protectedItems: Repository<ProtectedItem>,
     @InjectRepository(SettledItem)
     private readonly settledItems: Repository<SettledItem>,
+    @InjectRepository(RecycleBinEntry)
+    private readonly binEntries: Repository<RecycleBinEntry>,
     private readonly registry: ProviderRegistry,
     private readonly rules: RulesService,
     private readonly activity: ActivityService,
@@ -319,6 +322,7 @@ export class ScanService implements OnModuleInit {
   private itemKeys(item: {
     sourceId: number;
     providerItemId: string;
+    type?: MediaItem['type'];
     externalIds: MediaItem['externalIds'] | null;
     providerData?: Record<string, unknown> | null;
   }): string[] {
@@ -344,6 +348,8 @@ export class ScanService implements OnModuleInit {
       // protection/dismissal survives even if the original source is removed.
       if (kind === 'imdb' || kind === 'tvdb') {
         keys.add(`ext:${kind}:${value.toLowerCase()}`);
+      } else if (kind === 'tmdb' && item.type) {
+        keys.add(`ext:${item.type}:tmdb:${value.toLowerCase()}`);
       }
     }
     return [...keys];
@@ -368,10 +374,36 @@ export class ScanService implements OnModuleInit {
       (await this.settledItems.find()).flatMap((s) => this.itemKeys(s)),
     );
 
+    // Do not re-suggest items already sitting in the recycle bin (or already
+    // purged while Plex/Jellyfin still holds a stale ghost entry before its
+    // own library scan / trash empty completes). Restored items become
+    // eligible again; a freshly re-downloaded copy with a newer addedAt after
+    // a purge is also evaluated normally.
+    const binHistory = await this.binEntries.find({
+      where: { status: In(['binned', 'purged']) },
+      relations: { recommendation: { mediaItem: true } },
+    });
+    const binnedSet = new Set<string>();
+    const purgedMovedAtByKey = new Map<string, number>();
+    for (const entry of binHistory) {
+      const prev = entry.recommendation?.mediaItem;
+      if (!prev) continue;
+      const entryKeys = this.itemKeys(prev);
+      if (entry.status === 'binned') {
+        for (const k of entryKeys) binnedSet.add(k);
+      } else if (entry.status === 'purged' && entry.origin === 'delete') {
+        const movedMs = new Date(entry.movedAt).getTime();
+        for (const k of entryKeys) {
+          const existing = purgedMovedAtByKey.get(k) ?? 0;
+          if (movedMs > existing) purgedMovedAtByKey.set(k, movedMs);
+        }
+      }
+    }
+
     const items = await this.items.findBy({ scanId: scan.id });
     this.logger.log(
       `Scan #${scan.id}: evaluating rules for ${items.length} items ` +
-        `(${protectedSet.size} protected, ${dismissed.size} previously dismissed, ${customRules.length} custom rule(s))`,
+        `(${protectedSet.size} protected, ${dismissed.size} previously dismissed, ${binnedSet.size ? `${binHistory.filter((b) => b.status === 'binned').length} binned, ` : ''}${customRules.length} custom rule(s))`,
     );
     const sourceRows = await this.sources.findBy({
       id: In([...new Set(items.map((i) => i.sourceId))]),
@@ -386,7 +418,27 @@ export class ScanService implements OnModuleInit {
     const toSave: Recommendation[] = [];
     for (const item of items) {
       const keys = this.itemKeys(item);
-      if (keys.some((k) => protectedSet.has(k) || dismissed.has(k))) continue;
+      if (
+        keys.some(
+          (k) => protectedSet.has(k) || dismissed.has(k) || binnedSet.has(k),
+        )
+      ) {
+        continue;
+      }
+      let purgedMovedMs = 0;
+      for (const k of keys) {
+        const ms = purgedMovedAtByKey.get(k);
+        if (ms && ms > purgedMovedMs) purgedMovedMs = ms;
+      }
+      if (purgedMovedMs > 0) {
+        const newestImportMs = Math.max(
+          item.addedAt ? new Date(item.addedAt).getTime() : 0,
+          item.lastEpisodeAddedAt
+            ? new Date(item.lastEpisodeAddedAt).getTime()
+            : 0,
+        );
+        if (newestImportMs <= purgedMovedMs) continue;
+      }
       if (item.labels.some((l) => l.toLowerCase() === KEEP_LABEL)) continue;
       const caps = capsBySource.get(item.sourceId);
       if (!caps) continue;

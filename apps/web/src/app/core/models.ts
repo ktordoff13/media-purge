@@ -165,6 +165,7 @@ export interface PurgeQueueState {
   active: boolean;
   total: number;
   done: number;
+  completedSeq?: number;
   failed: number;
   dryRun: number;
   approved?: number;

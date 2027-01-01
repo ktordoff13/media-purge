@@ -96,6 +96,7 @@ describe('Cleanup & Scan safety invariants', () => {
       ds.getRepository(Recommendation),
       ds.getRepository(ProtectedItem),
       ds.getRepository(SettledItem),
+      ds.getRepository(RecycleBinEntry),
       {} as ProviderRegistry,
       rules,
       activity,
@@ -321,5 +322,156 @@ describe('Cleanup & Scan safety invariants', () => {
 
     expect(existsSync(join(binDir, '.plexignore'))).toBe(true);
     expect(existsSync(join(binDir, '.ignore'))).toBe(true);
+  });
+
+  it('increments completedSeq monotonically across separate instant batches', async () => {
+    const instantCleanup = {
+      approve: jest.fn().mockResolvedValue({ dryRun: false, message: 'moved' }),
+    } as unknown as CleanupService;
+
+    const queue = new PurgeJobsService(
+      ds.getRepository(PurgeJob),
+      ds.getRepository(Recommendation),
+      instantCleanup,
+    );
+    const r1 = await seedRec([join(mediaDir, 'fast1.mkv')]);
+    const r2 = await seedRec([join(mediaDir, 'fast2.mkv')]);
+
+    await queue.enqueue([r1.rec.id]);
+    for (let i = 0; i < 50 && (await queue.state()).active; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const afterFirst = await queue.state();
+    expect(afterFirst.done).toBe(1);
+    expect(afterFirst.completedSeq).toBe(1);
+
+    await queue.enqueue([r2.rec.id]);
+    for (let i = 0; i < 50 && (await queue.state()).active; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const afterSecond = await queue.state();
+    // Batch-local `done` is 1 again, but monotonic `completedSeq` advanced.
+    expect(afterSecond.done).toBe(1);
+    expect(afterSecond.completedSeq).toBe(2);
+  });
+
+  it('does not re-recommend binned or stale purged items on scan, while allowing restored or re-added copies', async () => {
+    const GB = 1024 ** 3;
+    const oldAddedAt = new Date(Date.now() - 400 * 86_400_000);
+    const moviePath = join(mediaDir, 'Shameless.mkv');
+    writeFileSync(moviePath, 'episodes');
+
+    let remoteAddedAt = oldAddedAt;
+    let remoteProviderId = 'plex-shameless';
+    const registry = {
+      get: () => ({
+        type: 'plex',
+        displayName: 'Plex',
+        capabilities: {
+          perUserHistory: true,
+          labels: true,
+          multiVersion: true,
+        },
+        testConnection: () => Promise.resolve({ ok: true, message: 'ok' }),
+        listLibraries: () =>
+          Promise.resolve([
+            { id: 'lib1', name: 'TV Shows', mediaType: 'show' as const },
+          ]),
+        fetchItems: () =>
+          Promise.resolve([
+            {
+              providerItemId: remoteProviderId,
+              libraryId: 'lib1',
+              libraryName: 'TV Shows',
+              type: 'show' as const,
+              title: 'Shameless (US)',
+              year: 2011,
+              addedAt: remoteAddedAt,
+              lastPlayedAt: null,
+              playCount: 0,
+              ratingCritic: null,
+              ratingAudience: null,
+              filePaths: [moviePath],
+              sizeBytes: 50 * GB,
+              resolution: '1080',
+              versionCount: 1,
+              externalIds: { tvdb: '161511' },
+              labels: [],
+              seriesStatus: 'ended' as const,
+              episodeCount: 10,
+              watchedEpisodeCount: 0,
+              lastEpisodeAddedAt: remoteAddedAt,
+              thumbPath: null,
+              providerData: null,
+            },
+          ]),
+        imageUrl: () => null,
+      }),
+    } as unknown as ProviderRegistry;
+
+    const rules = new RulesService(
+      ds.getRepository(RuleConfig),
+      ds.getRepository(CustomRule),
+    );
+    const scanner = new ScanService(
+      ds.getRepository(Scan),
+      ds.getRepository(MediaItem),
+      ds.getRepository(MediaSource),
+      ds.getRepository(Recommendation),
+      ds.getRepository(ProtectedItem),
+      ds.getRepository(SettledItem),
+      ds.getRepository(RecycleBinEntry),
+      registry,
+      rules,
+      activity,
+      {
+        adviseAfterScan: jest.fn().mockResolvedValue(undefined),
+      } as unknown as AiAdvisorService,
+      settings,
+    );
+
+    const runScan = async () => {
+      const scan = await scanner.start();
+      for (let i = 0; i < 100 && scanner.isRunning; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      return ds
+        .getRepository(Recommendation)
+        .find({ where: { scanId: scan.id } });
+    };
+
+    // 1. Initial scan recommends Shameless.
+    const initialRecs = await runScan();
+    expect(initialRecs).toHaveLength(1);
+
+    // 2. Approve moves it to the recycle bin. Next scan while Plex still
+    //    returns the stale record must NOT re-recommend it.
+    await cleanup.approve(initialRecs[0].id);
+    expect(await runScan()).toHaveLength(0);
+
+    // 3. Restoring makes it eligible again on a subsequent scan.
+    const binEntry = (await ds.getRepository(RecycleBinEntry).find())[0];
+    await cleanup.restore(binEntry.id);
+    const afterRestoreRecs = await runScan();
+    expect(afterRestoreRecs).toHaveLength(1);
+
+    // 4. Approve + permanently purge: stale ghost with old addedAt stays
+    //    suppressed, while a fresh re-import with a newer addedAt is evaluated.
+    await cleanup.approve(afterRestoreRecs[0].id);
+    const secondBin = (
+      await ds
+        .getRepository(RecycleBinEntry)
+        .find({ where: { status: 'binned' } })
+    )[0];
+    await cleanup.purge(secondBin.id);
+    expect(await runScan()).toHaveLength(0);
+
+    // Re-added copy imported after the purge (and aged enough to trigger rules).
+    await ds.getRepository(RecycleBinEntry).update(secondBin.id, {
+      movedAt: new Date(Date.now() - 420 * 86_400_000),
+    });
+    remoteProviderId = 'plex-shameless-readded';
+    remoteAddedAt = new Date(Date.now() - 380 * 86_400_000);
+    expect(await runScan()).toHaveLength(1);
   });
 });
