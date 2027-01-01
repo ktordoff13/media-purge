@@ -32,7 +32,7 @@ ARG BUILD_SHA=""
 
 ENV NODE_ENV=production \
     CONFIG_DIR=/config \
-    RECYCLE_BIN_DIR=/recycle-bin \
+    RECYCLE_BIN_DIR=/media/.media-purge-bin \
     WEB_DIST=/app/web \
     PORT=8484 \
     APP_VERSION=$APP_VERSION \

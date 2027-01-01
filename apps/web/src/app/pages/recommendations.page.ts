@@ -14,7 +14,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../core/api.service';
 import { PurgeQueueService } from '../core/purge-queue.service';
-import { Recommendation, RecommendationStatus } from '../core/models';
+import { Recommendation, RecommendationStatus, SourceRef } from '../core/models';
 import { BytesPipe, TimeAgoPipe } from '../core/pipes';
 
 @Component({
@@ -85,6 +85,17 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
               }
             </mat-select>
           </mat-form-field>
+          @if (availableSources().length > 1) {
+            <mat-form-field appearance="outline" class="dense">
+              <mat-label>Server</mat-label>
+              <mat-select [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event)">
+                <mat-option [value]="null">All servers</mat-option>
+                @for (src of availableSources(); track src.id) {
+                  <mat-option [value]="src.id">{{ src.name }} ({{ src.type }})</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
           <mat-form-field appearance="outline" class="search-field">
             <mat-label>Search title</mat-label>
             <mat-icon matPrefix class="search-icon">search</mat-icon>
@@ -204,6 +215,18 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                   <span class="mp-pill">{{ rec.mediaItem.type }}</span>
                   @if (rec.mediaItem.resolution) {
                     <span class="mp-pill accent">{{ rec.mediaItem.resolution }}</span>
+                  }
+                  @if (availableSources().length > 1 && rec.sources?.length) {
+                    @for (src of rec.sources; track src.id) {
+                      <span
+                        class="mp-pill"
+                        [class.plex]="src.type === 'plex'"
+                        [class.jellyfin]="src.type === 'jellyfin'"
+                        [matTooltip]="src.name + ' (' + src.type + ')'"
+                      >
+                        {{ src.name }}
+                      </span>
+                    }
                   }
                 </div>
                 <div class="rec-meta muted">
@@ -420,6 +443,7 @@ export class RecommendationsPage implements OnInit {
 
   readonly recs = signal<Recommendation[]>([]);
   readonly search = signal('');
+  readonly sourceFilter = signal<number | null>(null);
   readonly loading = signal(false);
   readonly selected = signal<Set<number>>(new Set());
   /** Rec ids with an in-flight action — their row buttons are disabled meanwhile. */
@@ -427,6 +451,15 @@ export class RecommendationsPage implements OnInit {
   readonly bulkActing = signal<'approve' | 'dismiss' | 'protect' | null>(null);
   readonly expanded = signal<number | null>(null);
   private readonly knownLibraries = signal<string[]>([]);
+  private readonly knownSources = signal<SourceRef[]>([]);
+  readonly availableSources = computed(() => {
+    const map = new Map<number, SourceRef>();
+    for (const s of this.knownSources()) map.set(s.id, s);
+    for (const r of this.recs()) {
+      for (const s of r.sources ?? []) map.set(s.id, s);
+    }
+    return [...map.values()].sort((a, b) => a.id - b.id);
+  });
   readonly libraries = computed(() => {
     const set = new Set(this.knownLibraries());
     for (const r of this.recs()) set.add(r.mediaItem.libraryName);
@@ -435,8 +468,12 @@ export class RecommendationsPage implements OnInit {
   });
   readonly filteredRecs = computed(() => {
     const q = this.search().trim().toLowerCase();
-    if (!q) return this.recs();
-    return this.recs().filter((r) => r.mediaItem.title.toLowerCase().includes(q));
+    const sid = this.sourceFilter();
+    return this.recs().filter((r) => {
+      if (q && !r.mediaItem.title.toLowerCase().includes(q)) return false;
+      if (sid != null && !(r.sources ?? []).some((s) => s.id === sid)) return false;
+      return true;
+    });
   });
   readonly totalBytes = computed(() => this.filteredRecs().reduce((sum, r) => sum + Number(r.sizeBytes), 0));
   readonly selectedBytes = computed(() =>
@@ -472,6 +509,11 @@ export class RecommendationsPage implements OnInit {
     this.load();
     this.api.dashboard().subscribe((d) => {
       this.knownLibraries.set(d.libraries.map((l) => l.libraryName));
+      const sources = new Map<number, SourceRef>();
+      for (const l of d.libraries) {
+        for (const s of l.sources ?? []) sources.set(s.id, s);
+      }
+      this.knownSources.set([...sources.values()]);
     });
     // Capabilities come from setupStatus — no raw *arr secrets ever fetched here.
     this.api.setupStatus().subscribe((s) => {

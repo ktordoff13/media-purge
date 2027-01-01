@@ -81,7 +81,7 @@ export interface AllSettings {
 export const SETTINGS_DEFAULTS: AllSettings = {
   general: {
     dryRun: true,
-    recycleBinDir: process.env.RECYCLE_BIN_DIR ?? '/recycle-bin',
+    recycleBinDir: process.env.RECYCLE_BIN_DIR ?? '/media/.media-purge-bin',
     retentionDays: 30,
     scanCron: null,
     scanRetentionCount: 20,

@@ -89,6 +89,12 @@ export type RecommendationStatus =
   | 'downgrading'
   | 'downgraded';
 
+export interface SourceRef {
+  id: number;
+  name: string;
+  type: string;
+}
+
 export interface Recommendation {
   id: number;
   scanId: number;
@@ -98,6 +104,7 @@ export interface Recommendation {
   sizeBytes: number;
   aiNote: string | null;
   mediaItem: MediaItem;
+  sources?: SourceRef[];
 }
 
 export interface Rule {
@@ -235,6 +242,7 @@ export interface LibraryStat {
   sizeBytes: number;
   reclaimableBytes: number;
   openRecommendations: number;
+  sources?: SourceRef[];
 }
 
 export interface SetupStatus {

@@ -30,13 +30,12 @@ The only file you need is the app template. Download it from here:
 2. Click **Add Container** (bottom of the page).
 3. In the **Template** dropdown at the top, pick **media-purge**.
    The form fills itself in.
-4. Check the three folder settings:
+4. Check the two folder settings:
    - **Config** — leave as is (`/mnt/user/appdata/media-purge`).
    - **Media** — set this to the share where your movies/TV live,
      e.g. `/mnt/user/media` or `/mnt/user/data`. Click the field and browse.
-   - **Recycle Bin** — where deleted files wait for 30 days before being
-     removed for real. Put it **on the same share as your media**, e.g. if your
-     media is `/mnt/user/data`, use `/mnt/user/data/.media-purge-bin`.
+     *(Deleted files are automatically parked in `.media-purge-bin` inside this
+     same mount for 30 days so moves are instant.)*
 5. Click **Apply**. Unraid downloads the app and starts it (takes a minute).
 
 ## Step 3 — Open it and connect your media server
@@ -84,12 +83,11 @@ You can fill in the form by hand instead:
 1. **Docker** tab → **Add Container**.
 2. Set **Name** to `media-purge` and **Repository** to
    `ghcr.io/ktordoff13/media-purge:latest`.
-3. Click **Add another Path, Port, Variable, Label or Device** three times to add
-   three **Path** entries:
+3. Click **Add another Path, Port, Variable, Label or Device** twice to add
+   two **Path** entries:
    | Container Path | Host Path |
    |---|---|
    | `/config` | `/mnt/user/appdata/media-purge` |
    | `/media` | your media share, e.g. `/mnt/user/data` |
-   | `/recycle-bin` | same share + `/.media-purge-bin`, e.g. `/mnt/user/data/.media-purge-bin` |
 4. Add one **Port** entry: container port `8484`, host port `8484`.
 5. **Apply**, then continue from Step 3 above.

@@ -666,6 +666,7 @@ export class CleanupService implements OnModuleInit {
     );
     this.logger.log(`"${title}": moving ${paths.length} file(s) to ${dir}`);
     await fs.mkdir(dir, { recursive: true });
+    await this.ensureIgnoreMarkers(binDir);
     const moved: MovedFile[] = [];
     let crossFilesystemCount = 0;
     let warnedCrossFilesystem = false;
@@ -715,11 +716,29 @@ export class CleanupService implements OnModuleInit {
     }
     if (crossFilesystemCount) {
       this.logger.warn(
-        `"${title}": ${crossFilesystemCount}/${paths.length} file(s) needed a slow cross-disk copy instead of an instant move — ` +
-          'see docs/path-mapping.md#recycle-bin-placement for why this happens on multi-disk unraid arrays and how to avoid it.',
+        `"${title}": ${crossFilesystemCount}/${paths.length} file(s) needed a slow cross-mount copy instead of an instant move — ` +
+          'make sure Recycle bin directory (Settings → General) is inside the SAME Docker mount as your media (e.g. /media/.media-purge-bin, not a separate /recycle-bin bind mount). See docs/path-mapping.md#recycle-bin-placement.',
       );
     }
     return moved;
+  }
+
+  /**
+   * Drop .plexignore and .ignore into the recycle bin root so Plex and
+   * Jellyfin never index binned files when the bin lives inside /media.
+   */
+  private async ensureIgnoreMarkers(binDir: string): Promise<void> {
+    const markers: [string, string][] = [
+      ['.plexignore', '*\n'],
+      ['.ignore', ''],
+    ];
+    for (const [name, content] of markers) {
+      try {
+        await fs.writeFile(path.join(binDir, name), content, { flag: 'wx' });
+      } catch {
+        // already exists or read-only — ignore
+      }
+    }
   }
 
   /**
@@ -740,8 +759,8 @@ export class CleanupService implements OnModuleInit {
       if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
       if (warn) {
         this.logger.warn(
-          `${from} is on a different physical disk than the recycle bin (both under the same share, but unraid ` +
-            'spreads a share across disks) — falling back to a slower copy for this and any other affected files.',
+          `${from} is on a different mount/filesystem than the recycle bin — falling back to a slower copy. ` +
+            'On Docker/unraid, keep Recycle bin directory inside the same /media mount (e.g. /media/.media-purge-bin) instead of a separate /recycle-bin bind mount for instant moves.',
         );
       } else {
         this.logger.debug(`${from}: cross-disk copy fallback`);

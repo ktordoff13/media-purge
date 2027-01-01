@@ -16,8 +16,10 @@ import { ArrayNotEmpty, IsArray, IsIn, IsOptional } from 'class-validator';
 import { Recommendation } from '../database/entities/recommendation.entity';
 import type { RecommendationStatus } from '../database/entities/recommendation.entity';
 import { MediaItem } from '../database/entities/media-item.entity';
+import { MediaSource } from '../database/entities/media-source.entity';
 import { ProtectedItem } from '../database/entities/protected-item.entity';
 import { Scan } from '../database/entities/scan.entity';
+import type { MergedSourceSummary } from '../scan/cross-source-merge';
 import { CleanupService } from '../cleanup/cleanup.service';
 import { PurgeJobsService } from '../cleanup/purge-jobs.service';
 import { ActivityService } from '../activity/activity.service';
@@ -59,6 +61,8 @@ export class RecommendationsController {
     @InjectRepository(ProtectedItem)
     private readonly protectedItems: Repository<ProtectedItem>,
     @InjectRepository(MediaItem) private readonly items: Repository<MediaItem>,
+    @InjectRepository(MediaSource)
+    private readonly sourcesRepo: Repository<MediaSource>,
     @InjectRepository(Scan) private readonly scans: Repository<Scan>,
     private readonly cleanup: CleanupService,
     private readonly purgeJobs: PurgeJobsService,
@@ -164,7 +168,37 @@ export class RecommendationsController {
       sort === 'size' ? 'r.sizeBytes' : 'r.totalScore',
       'DESC',
     ).addOrderBy('r.sizeBytes', 'DESC');
-    return qb.getMany();
+    const rows = await qb.getMany();
+    const allSources = await this.sourcesRepo.find({
+      select: { id: true, name: true, type: true },
+      order: { id: 'ASC' },
+    });
+    const sourceById = new Map(allSources.map((s) => [s.id, s]));
+
+    return rows.map((rec) => {
+      const merged = rec.mediaItem.providerData?.mergedSources as
+        MergedSourceSummary[] | undefined;
+      const seen = new Map<
+        number,
+        { id: number; name: string; type: string }
+      >();
+      const primary = sourceById.get(rec.mediaItem.sourceId);
+      if (primary) seen.set(primary.id, primary);
+      if (Array.isArray(merged)) {
+        for (const m of merged) {
+          seen.set(
+            m.sourceId,
+            sourceById.get(m.sourceId) ?? {
+              id: m.sourceId,
+              name: m.sourceName,
+              type: m.sourceType,
+            },
+          );
+        }
+      }
+      const sources = [...seen.values()].sort((a, b) => a.id - b.id);
+      return { ...rec, sources };
+    });
   }
 
   @Post(':id/approve')

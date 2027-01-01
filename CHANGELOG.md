@@ -10,6 +10,36 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Added
+
+- **Plex / Jellyfin source badges & Server filter.** When multiple media
+  servers are configured, Dashboard library cards and Recommendation cards now
+  display color-coded server pills (gold for Plex, violet for Jellyfin, or both
+  when items were combined across servers), and Recommendations adds a
+  **Server** filter dropdown.
+- **Auto-ignore markers in the recycle bin.** Moving files to the recycle bin
+  now automatically creates `.plexignore` and `.ignore` in the recycle bin root
+  so Plex and Jellyfin never index binned files inside `/media/.media-purge-bin`.
+
+### Changed
+
+- **Instant single-mount recycle bin default (`/media/.media-purge-bin`).**
+  Removed the separate `/recycle-bin` bind mount from the unraid template,
+  `docker-compose.yml`, and docs, and changed the default recycle bin directory
+  to `/media/.media-purge-bin`. Using two separate Docker bind mounts forces
+  Linux to reject `rename()` with `EXDEV` and copy every gigabyte; keeping the
+  recycle bin inside `/media` lets unraid's `shfs` perform instant atomic
+  renames.
+
+### Notes for existing installs
+
+- Existing installs keep their saved `/recycle-bin` setting until you change
+  it. Once any existing Recycle Bin entries are restored or purged, switch
+  **Settings → General → Recycle bin directory** to `/media/.media-purge-bin`
+  for instant moves and remove the old `/recycle-bin` bind mount.
+
 ## [0.6.0] - 2027-01-01
 
 ### Changed

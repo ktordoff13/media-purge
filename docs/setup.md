@@ -5,9 +5,8 @@
 **unraid:** use `docker/unraid-template.xml` (Community Applications submission pending). Map:
 
 - `/config` → appdata (database + settings)
-- `/media` → your media share, **read-write**
-- `/recycle-bin` → a folder **on the same share as your media** (instant moves)
-- optionally `/plex-appdata` → Plex's appdata, for the PhotoTranscoder cache purge
+- `/media` → your media share, **read-write** (approved deletions are parked in `/media/.media-purge-bin` inside this same mount for instant atomic moves — do **not** add a second bind mount for the recycle bin)
+- optionally `/plex-appdata` / `/jellyfin-appdata` → server appdata, for on-disk cache purges
 
 **Anywhere else:** see the `docker run` in the README.
 

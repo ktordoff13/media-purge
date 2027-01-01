@@ -326,6 +326,16 @@ mat-slide-toggle .mat-internal-form-field > label {
     background: var(--mp-danger-soft);
     color: var(--mp-danger);
   }
+  &.plex {
+    border-color: light-dark(rgba(217, 119, 6, 0.35), rgba(245, 158, 11, 0.38));
+    background: light-dark(rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.15));
+    color: light-dark(#b45309, #fbbf24);
+  }
+  &.jellyfin {
+    border-color: light-dark(rgba(124, 58, 237, 0.32), rgba(167, 139, 250, 0.38));
+    background: light-dark(rgba(124, 58, 237, 0.1), rgba(167, 139, 250, 0.16));
+    color: light-dark(#6d28d9, #c4b5fd);
+  }
 }
 
 .mp-empty {

@@ -237,6 +237,20 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                   <span class="lib-name" [matTooltip]="lib.libraryName">{{ lib.libraryName }}</span>
                   <span class="lib-share">{{ (lib.sizeBytes / totalLibBytes()) * 100 | number: '1.0-0' }}%</span>
                 </div>
+                @if (hasMultipleSources() && lib.sources?.length) {
+                  <div class="lib-sources">
+                    @for (src of lib.sources; track src.id) {
+                      <span
+                        class="mp-pill source-pill"
+                        [class.plex]="src.type === 'plex'"
+                        [class.jellyfin]="src.type === 'jellyfin'"
+                        [matTooltip]="src.name + ' (' + src.type + ')'"
+                      >
+                        {{ src.name }}
+                      </span>
+                    }
+                  </div>
+                }
                 <div class="lib-size-line">
                   <span class="lib-size">{{ lib.sizeBytes | bytes }}</span>
                   <span class="muted">· {{ lib.itemCount }} items</span>
@@ -326,6 +340,8 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
       white-space: nowrap; min-width: 0; }
     .lib-share { margin-left: auto; font-family: var(--mp-font-mono); font-size: 0.74rem;
       padding: 2px 7px; border-radius: 6px; background: var(--mp-surface-raised); color: var(--mp-text-muted); }
+    .lib-sources { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .source-pill { font-size: 0.68rem; padding: 1px 8px; }
     .lib-size-line { font-size: 0.86rem; margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
     .lib-size { font-weight: 600; color: var(--mp-text); margin-right: 4px; }
     .lib-reclaim { font-size: 0.8rem; }
@@ -353,6 +369,13 @@ export class DashboardPage implements OnInit, OnDestroy {
   readonly totalLibBytes = computed(() =>
     Math.max(1, (this.data()?.libraries ?? []).reduce((sum, l) => sum + l.sizeBytes, 0)),
   );
+  readonly hasMultipleSources = computed(() => {
+    const ids = new Set<number>();
+    for (const lib of this.data()?.libraries ?? []) {
+      for (const s of lib.sources ?? []) ids.add(s.id);
+    }
+    return ids.size > 1;
+  });
   // Cohesive jewel tones that read cleanly on both dark and light surfaces.
   private readonly libPalette = ['#6366f1', '#14b8a6', '#f43f5e', '#f59e0b', '#3b82f6', '#10b981', '#a855f7', '#f97316'];
   private pollTimer: ReturnType<typeof setInterval> | null = null;

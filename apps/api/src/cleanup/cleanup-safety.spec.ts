@@ -311,4 +311,15 @@ describe('Cleanup & Scan safety invariants', () => {
     expect(finalState.canceled).toBe(1);
     expect(finalState.approved).toBe(1);
   });
+
+  it('auto-creates .plexignore and .ignore inside the recycle bin root on move', async () => {
+    const f = join(mediaDir, 'ignored.mkv');
+    writeFileSync(f, 'movie bytes');
+    const { rec } = await seedRec([f]);
+
+    await cleanup.approve(rec.id);
+
+    expect(existsSync(join(binDir, '.plexignore'))).toBe(true);
+    expect(existsSync(join(binDir, '.ignore'))).toBe(true);
+  });
 });

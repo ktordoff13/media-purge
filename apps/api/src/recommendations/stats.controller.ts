@@ -14,6 +14,13 @@ import { Recommendation } from '../database/entities/recommendation.entity';
 import { RecycleBinEntry } from '../database/entities/recycle-bin-entry.entity';
 import { ActivityService } from '../activity/activity.service';
 import { SettingsService } from '../settings/settings.service';
+import type { MergedSourceSummary } from '../scan/cross-source-merge';
+
+class SourceRefDto {
+  @ApiProperty() id: number;
+  @ApiProperty() name: string;
+  @ApiProperty({ example: 'plex' }) type: string;
+}
 
 class LibraryStatDto {
   @ApiProperty() libraryName: string;
@@ -24,6 +31,11 @@ class LibraryStatDto {
   })
   reclaimableBytes: number;
   @ApiProperty() openRecommendations: number;
+  @ApiProperty({
+    type: [SourceRefDto],
+    description: 'Media server source(s) contributing items to this library.',
+  })
+  sources: SourceRefDto[];
 }
 
 class SetupStatusDto {
@@ -189,6 +201,44 @@ export class StatsController {
           { count: Number(row.count), bytes: Number(row.bytes) },
         ]),
       );
+      const allSources = await this.sources.find({
+        select: { id: true, name: true, type: true },
+        order: { id: 'ASC' },
+      });
+      const sourceById = new Map(allSources.map((s) => [s.id, s]));
+      const sourcesByLibrary = new Map<string, Map<number, SourceRefDto>>();
+      const addSource = (lib: string, ref: SourceRefDto | undefined) => {
+        if (!ref) return;
+        let map = sourcesByLibrary.get(lib);
+        if (!map) {
+          map = new Map<number, SourceRefDto>();
+          sourcesByLibrary.set(lib, map);
+        }
+        map.set(ref.id, ref);
+      };
+
+      const libItems = await this.items.find({
+        where: { scanId: statsScan.id },
+        select: { libraryName: true, sourceId: true, providerData: true },
+      });
+      for (const row of libItems) {
+        addSource(row.libraryName, sourceById.get(row.sourceId));
+        const merged = row.providerData?.mergedSources as
+          MergedSourceSummary[] | undefined;
+        if (Array.isArray(merged)) {
+          for (const m of merged) {
+            addSource(
+              row.libraryName,
+              sourceById.get(m.sourceId) ?? {
+                id: m.sourceId,
+                name: m.sourceName,
+                type: m.sourceType,
+              },
+            );
+          }
+        }
+      }
+
       libraries = (
         await this.items
           .createQueryBuilder('i')
@@ -209,6 +259,9 @@ export class StatsController {
         sizeBytes: Number(row.sizeBytes),
         reclaimableBytes: openByLibrary.get(row.libraryName)?.bytes ?? 0,
         openRecommendations: openByLibrary.get(row.libraryName)?.count ?? 0,
+        sources: [
+          ...(sourcesByLibrary.get(row.libraryName)?.values() ?? []),
+        ].sort((a, b) => a.id - b.id),
       }));
     }
     const counters = await this.settings.get('counters');

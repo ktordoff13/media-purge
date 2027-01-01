@@ -22,8 +22,8 @@ export class GeneralSettingsDto {
 
   @ApiProperty({
     description:
-      'Directory (inside this container) where deleted files are parked before purge.',
-    example: '/recycle-bin',
+      'Directory (inside this container) where deleted files are parked before purge. Keep inside the same mount as your media (e.g. /media/.media-purge-bin) for instant atomic moves.',
+    example: '/media/.media-purge-bin',
   })
   @IsString()
   recycleBinDir: string;

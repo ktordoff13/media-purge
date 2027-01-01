@@ -17,13 +17,11 @@ services:
       PGID: "1000"
     volumes:
       - ./config:/config
-      # Point this at wherever your media actually lives. It must be the
-      # SAME path your Plex/Jellyfin container mounts it at, or set up a
-      # path mapping in Settings if the paths differ inside each container.
+      # Point this at wherever your media actually lives. Approved deletions are
+      # parked in /media/.media-purge-bin inside this SAME mount so Linux/unraid
+      # performs instant atomic renames instead of slow full-file copies.
+      # Add a path mapping in Settings if Plex/Jellyfin mounts it at a different path.
       - /path/to/your/media:/media
-      # Keep the recycle bin on the SAME filesystem/share as the media
-      # mount above so approved deletions are instant moves, not copies.
-      - /path/to/your/media/.media-purge-bin:/recycle-bin
       # Optional: mount Plex/Jellyfin appdata to enable server cache cleanup
       # from the Maintenance page. See docs/setup.md.
       # - /path/to/plex/appdata:/plex-appdata
