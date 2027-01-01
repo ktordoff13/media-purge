@@ -218,17 +218,13 @@ export class ArrService {
     s: ArrSettings,
   ): Promise<RadarrMovie | SonarrSeries> {
     if (item.type === 'movie') {
-      if (!item.externalIds.tmdb)
+      const movie = await this.findRadarrMovie(item, s);
+      if (!item.externalIds.tmdb && !item.externalIds.imdb)
         throw new Error(
-          `"${item.title}" has no TMDB id to match against Radarr`,
+          `"${item.title}" has no TMDB or IMDB id to match against Radarr`,
         );
-      const movies = await getJson<RadarrMovie[]>(
-        this.url(s, 'api/v3/movie', { tmdbId: item.externalIds.tmdb }),
-        this.headers(s),
-      );
-      if (!movies[0])
-        throw new Error(`"${item.title}" was not found in Radarr`);
-      return movies[0];
+      if (!movie) throw new Error(`"${item.title}" was not found in Radarr`);
+      return movie;
     }
     if (!item.externalIds.tvdb)
       throw new Error(`"${item.title}" has no TVDB id to match against Sonarr`);
@@ -238,6 +234,27 @@ export class ArrService {
     );
     if (!series[0]) throw new Error(`"${item.title}" was not found in Sonarr`);
     return series[0];
+  }
+
+  private async findRadarrMovie(
+    item: MediaItem,
+    s: ArrSettings,
+  ): Promise<RadarrMovie | null> {
+    if (item.externalIds.tmdb) {
+      const byTmdb = await getJson<RadarrMovie[]>(
+        this.url(s, 'api/v3/movie', { tmdbId: item.externalIds.tmdb }),
+        this.headers(s),
+      );
+      if (byTmdb[0]) return byTmdb[0];
+    }
+    if (item.externalIds.imdb) {
+      const byImdb = await getJson<RadarrMovie[]>(
+        this.url(s, 'api/v3/movie', { imdbId: item.externalIds.imdb }),
+        this.headers(s),
+      );
+      if (byImdb[0]) return byImdb[0];
+    }
+    return null;
   }
 
   /** Poll a command until it finishes; false when it hasn't within the timeout. */
@@ -282,14 +299,7 @@ export class ArrService {
   private async unmonitorMovie(item: MediaItem): Promise<string | null> {
     const s = await this.settings.get('radarr');
     if (!s.enabled || !s.baseUrl) return null;
-    let movies: RadarrMovie[] = [];
-    if (item.externalIds.tmdb) {
-      movies = await getJson<RadarrMovie[]>(
-        this.url(s, 'api/v3/movie', { tmdbId: item.externalIds.tmdb }),
-        this.headers(s),
-      );
-    }
-    const movie = movies[0];
+    const movie = await this.findRadarrMovie(item, s);
     if (!movie) return null;
     if (s.removeOnApproval) {
       await sendJson(

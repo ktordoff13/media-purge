@@ -7,6 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { createHash, timingSafeEqual } from 'crypto';
 import type { Request } from 'express';
 import { SettingsService } from '../settings/settings.service';
 
@@ -37,10 +38,17 @@ export class ApiKeyGuard implements CanActivate {
     const { apiKey } = await this.settings.get('security');
     if (!apiKey) return true;
     const req = context.switchToHttp().getRequest<Request>();
-    if (req.header('x-api-key') === apiKey) return true;
+    const provided = req.header('x-api-key');
+    if (provided && secretsEqual(provided, apiKey)) return true;
     this.logger.warn(
       `Rejected ${req.method} ${req.originalUrl} from ${req.ip}: missing or invalid X-Api-Key`,
     );
     throw new UnauthorizedException('Missing or invalid X-Api-Key header');
   }
+}
+
+function secretsEqual(a: string, b: string): boolean {
+  const ha = createHash('sha256').update(a).digest();
+  const hb = createHash('sha256').update(b).digest();
+  return timingSafeEqual(ha, hb);
 }

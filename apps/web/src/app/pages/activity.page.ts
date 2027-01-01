@@ -5,6 +5,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../core/api.service';
 import { ActivityEntry } from '../core/models';
@@ -42,9 +43,9 @@ const TYPE_ICONS: Record<string, string> = {
           <h1 class="page-title">Activity log</h1>
           <p class="page-subtitle">The permanent record: what was deleted, when, and why.</p>
         </div>
-        <a matButton href="/api/v1/activity/export.csv" download>
-          <mat-icon>download</mat-icon> Export CSV
-        </a>
+        <button matButton (click)="exportCsv()" [disabled]="exporting()">
+          <mat-icon>download</mat-icon> {{ exporting() ? 'Exporting…' : 'Export CSV' }}
+        </button>
       </div>
 
       <mat-form-field appearance="outline" class="type-filter">
@@ -108,10 +109,12 @@ const TYPE_ICONS: Record<string, string> = {
 })
 export class ActivityPage implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly snack = inject(MatSnackBar);
 
   type = '';
   readonly types = Object.keys(TYPE_ICONS);
   readonly items = signal<ActivityEntry[]>([]);
+  readonly exporting = signal(false);
 
   ngOnInit(): void {
     this.load();
@@ -119,6 +122,25 @@ export class ActivityPage implements OnInit {
 
   load(): void {
     this.api.activity(this.type || undefined).subscribe(({ items }) => this.items.set(items));
+  }
+
+  exportCsv(): void {
+    this.exporting.set(true);
+    this.api.exportActivityCsv().subscribe({
+      next: (blob) => {
+        this.exporting.set(false);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'media-purge-activity.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        this.exporting.set(false);
+        this.snack.open(err?.error?.message ?? 'CSV export failed', 'OK', { duration: 6000 });
+      },
+    });
   }
 
   icon(type: string): string {

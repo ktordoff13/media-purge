@@ -212,3 +212,53 @@ mat-nav-list a {
     top: 57px;
   }
 }
+
+.auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: color-mix(in srgb, var(--mat-sys-scrim, #000) 65%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  border-radius: 16px;
+  padding: 24px;
+  background: var(--mat-sys-surface-container-high);
+  border: 1px solid var(--mat-sys-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--mat-sys-title-large);
+}
+
+.auth-desc {
+  margin: 0;
+  font: var(--mat-sys-body-medium);
+}
+
+.auth-field {
+  width: 100%;
+}
+
+.auth-error {
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-error);
+}
+
+.auth-actions {
+  display: flex;
+  justify-content: flex-end;
+}

@@ -209,7 +209,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                     <div class="reclaim-track">
                       <div class="reclaim-fill" [style.width.%]="(lib.reclaimableBytes / lib.sizeBytes) * 100"></div>
                     </div>
-                    <a routerLink="/recommendations" class="reclaim-text">
+                    <a routerLink="/recommendations" [queryParams]="{ library: lib.libraryName }" class="reclaim-text">
                       {{ lib.reclaimableBytes | bytes }} reclaimable · {{ lib.openRecommendations }} items
                     </a>
                   </div>

@@ -112,6 +112,10 @@ describe('JellyfinProvider cross-user watch stats', () => {
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify(o));
       };
+      if (req.headers.authorization !== 'MediaBrowser Token="t"') {
+        res.statusCode = 401;
+        return send({ error: 'missing or invalid Authorization header' });
+      }
       if (u.pathname === '/System/Info')
         return send({ ServerName: 'Mock', Version: '10.10.0' });
       if (u.pathname === '/Library/MediaFolders')
@@ -222,6 +226,20 @@ describe('JellyfinProvider cross-user watch stats', () => {
     it('counts hand-marked episodes toward the series play count', () => {
       expect(byId(items, 'S1').playCount).toBeGreaterThan(0);
       expect(byId(items, 'S0').playCount).toBe(0);
+    });
+  });
+
+  describe('image authentication', () => {
+    it('passes the Jellyfin token via Authorization header instead of URL query params', () => {
+      const url = provider.imageUrl(
+        source,
+        'Items/A/Images/Primary?maxWidth=400',
+      );
+      expect(url).not.toContain('api_key=');
+      expect(url).not.toContain('t=');
+      expect(provider.imageHeaders(source)).toEqual({
+        Authorization: 'MediaBrowser Token="t"',
+      });
     });
   });
 });

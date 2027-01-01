@@ -16,6 +16,8 @@ export interface PurgeQueueState {
   done: number;
   failed: number;
   dryRun: number;
+  approved: number;
+  downgraded: number;
   current: {
     recommendationId: number;
     title: string;
@@ -44,6 +46,8 @@ export class PurgeJobsService implements OnModuleInit {
   private done = 0;
   private failed = 0;
   private dryRun = 0;
+  private approved = 0;
+  private downgraded = 0;
   private lastError: string | null = null;
   private current: PurgeQueueState['current'] = null;
   private draining = false;
@@ -115,6 +119,8 @@ export class PurgeJobsService implements OnModuleInit {
           this.done = 0;
           this.failed = 0;
           this.dryRun = 0;
+          this.approved = 0;
+          this.downgraded = 0;
           this.lastError = null;
           void this.drain();
         }
@@ -158,6 +164,8 @@ export class PurgeJobsService implements OnModuleInit {
       done: this.done,
       failed: this.failed,
       dryRun: this.dryRun,
+      approved: this.approved,
+      downgraded: this.downgraded,
       current: this.current,
       pendingIds: pending.map((j) => j.recommendationId),
       lastError: this.lastError,
@@ -200,6 +208,8 @@ export class PurgeJobsService implements OnModuleInit {
                   onFileProgress,
                 );
           if (res.dryRun) this.dryRun++;
+          else if (job.action === 'downgrade') this.downgraded++;
+          else this.approved++;
           this.logger.log(
             `Purge job ${job.id}: done in ${Math.round((Date.now() - started) / 1000)}s — ${res.message}`,
           );

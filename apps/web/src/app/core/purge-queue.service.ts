@@ -67,7 +67,7 @@ export class PurgeQueueService {
     });
   }
 
-  private refresh(): void {
+  refresh(): void {
     this.api.purgeQueue().subscribe({
       next: (s) => this.apply(s),
       // Keep polling through transient errors while a purge is running.
@@ -106,11 +106,14 @@ export class PurgeQueueService {
   }
 
   private summary(s: PurgeQueueState): string {
-    const moved = s.done - s.failed;
-    let msg = s.dryRun
-      ? `Dry run: would move ${s.dryRun} item(s) to the recycle bin`
-      : `Moved ${moved} item(s) to the recycle bin`;
-    if (s.failed) msg += ` — ${s.failed} failed`;
-    return msg;
+    const approved = s.approved ?? (s.downgraded ? 0 : s.done - s.failed - s.dryRun);
+    const downgraded = s.downgraded ?? 0;
+    const parts: string[] = [];
+    if (s.dryRun) parts.push(`Dry run: simulated ${s.dryRun} item(s)`);
+    if (approved) parts.push(`Moved ${approved} item(s) to the recycle bin`);
+    if (downgraded) parts.push(`Queued downgrade for ${downgraded} item(s)`);
+    if (!parts.length && s.failed) parts.push(`${s.failed} item(s) failed`);
+    else if (s.failed) parts.push(`${s.failed} failed`);
+    return parts.join(' · ') || 'Queue finished';
   }
 }

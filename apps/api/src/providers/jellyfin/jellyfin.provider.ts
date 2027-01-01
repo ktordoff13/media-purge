@@ -112,8 +112,8 @@ export class JellyfinProvider implements MediaServerProvider {
   private headers(source: MediaSource): Record<string, string> {
     return {
       Authorization: `MediaBrowser Token="${source.token}"`,
-      Accept: 'application/json'
-    }; 
+      Accept: 'application/json',
+    };
   }
 
   async testConnection(source: MediaSource): Promise<ConnectionTestResult> {
@@ -163,8 +163,11 @@ export class JellyfinProvider implements MediaServerProvider {
       thumbPath.replace(/^\//, ''),
       source.baseUrl.endsWith('/') ? source.baseUrl : source.baseUrl + '/',
     );
-    u.searchParams.set('api_key', source.token);
     return u.toString();
+  }
+
+  imageHeaders(source: MediaSource): Record<string, string> {
+    return { Authorization: `MediaBrowser Token="${source.token}"` };
   }
 
   private async activeUsers(source: MediaSource): Promise<JfUser[]> {

@@ -1,6 +1,18 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Put,
+} from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { SettingsService } from './settings.service';
+import { CronTime } from 'cron';
+import {
+  maskSecret,
+  SECRET_MASK,
+  SettingsService,
+  unmaskSecret,
+} from './settings.service';
 import {
   AiSettingsDto,
   ArrSettingsDto,
@@ -32,6 +44,15 @@ export class SettingsController {
   @ApiOperation({ summary: 'Update general settings' })
   @ApiOkResponse({ type: GeneralSettingsDto })
   async putGeneral(@Body() dto: GeneralSettingsDto) {
+    if (dto.scanCron) {
+      try {
+        new CronTime(dto.scanCron);
+      } catch (err) {
+        throw new BadRequestException(
+          `Invalid scan cron expression '${dto.scanCron}': ${(err as Error).message}`,
+        );
+      }
+    }
     await this.settings.set('general', dto);
     await this.activity.log('settings.updated', 'General settings updated');
     return dto;
@@ -62,33 +83,39 @@ export class SettingsController {
   @Get('radarr')
   @ApiOperation({ summary: 'Get Radarr connection settings' })
   @ApiOkResponse({ type: ArrSettingsDto })
-  getRadarr() {
-    return this.settings.get('radarr');
+  async getRadarr() {
+    const s = await this.settings.get('radarr');
+    return { ...s, apiKey: maskSecret(s.apiKey) };
   }
 
   @Put('radarr')
   @ApiOperation({ summary: 'Update Radarr connection settings' })
   @ApiOkResponse({ type: ArrSettingsDto })
   async putRadarr(@Body() dto: ArrSettingsDto) {
-    await this.settings.set('radarr', dto);
+    const current = await this.settings.get('radarr');
+    const saved = { ...dto, apiKey: unmaskSecret(dto.apiKey, current.apiKey) };
+    await this.settings.set('radarr', saved);
     await this.activity.log('settings.updated', 'Radarr settings updated');
-    return dto;
+    return { ...saved, apiKey: maskSecret(saved.apiKey) };
   }
 
   @Get('sonarr')
   @ApiOperation({ summary: 'Get Sonarr connection settings' })
   @ApiOkResponse({ type: ArrSettingsDto })
-  getSonarr() {
-    return this.settings.get('sonarr');
+  async getSonarr() {
+    const s = await this.settings.get('sonarr');
+    return { ...s, apiKey: maskSecret(s.apiKey) };
   }
 
   @Put('sonarr')
   @ApiOperation({ summary: 'Update Sonarr connection settings' })
   @ApiOkResponse({ type: ArrSettingsDto })
   async putSonarr(@Body() dto: ArrSettingsDto) {
-    await this.settings.set('sonarr', dto);
+    const current = await this.settings.get('sonarr');
+    const saved = { ...dto, apiKey: unmaskSecret(dto.apiKey, current.apiKey) };
+    await this.settings.set('sonarr', saved);
     await this.activity.log('settings.updated', 'Sonarr settings updated');
-    return dto;
+    return { ...saved, apiKey: maskSecret(saved.apiKey) };
   }
 
   @Get('maintenance')
@@ -128,16 +155,20 @@ export class SettingsController {
   @Get('security')
   @ApiOperation({ summary: 'Get security settings' })
   @ApiOkResponse({ type: SecuritySettingsDto })
-  getSecurity() {
-    return this.settings.get('security');
+  async getSecurity() {
+    const s = await this.settings.get('security');
+    return { apiKey: s.apiKey ? SECRET_MASK : null };
   }
 
   @Put('security')
   @ApiOperation({ summary: 'Update security settings' })
   @ApiOkResponse({ type: SecuritySettingsDto })
   async putSecurity(@Body() dto: SecuritySettingsDto) {
-    await this.settings.set('security', dto);
+    const current = await this.settings.get('security');
+    const apiKey =
+      dto.apiKey === SECRET_MASK ? current.apiKey : dto.apiKey || null;
+    await this.settings.set('security', { apiKey });
     await this.activity.log('settings.updated', 'Security settings updated');
-    return dto;
+    return { apiKey: apiKey ? SECRET_MASK : null };
   }
 }

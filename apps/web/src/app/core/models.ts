@@ -107,6 +107,8 @@ export interface RecycleBinEntry {
   files: { originalPath: string; binPath: string }[];
   sizeBytes: number;
   status: 'binned' | 'restored' | 'purged';
+  origin?: 'delete' | 'downgrade';
+  previousQualityProfileId?: number | null;
   movedAt: string;
   purgeAfter: string;
 }
@@ -148,6 +150,8 @@ export interface PurgeQueueState {
   done: number;
   failed: number;
   dryRun: number;
+  approved?: number;
+  downgraded?: number;
   current:
     | {
         recommendationId: number;
@@ -232,6 +236,8 @@ export interface SetupStatus {
   dryRun: boolean;
   scanCron: string | null;
   aiEnabled: boolean;
+  radarrDowngradeProfileName?: string | null;
+  sonarrDowngradeProfileName?: string | null;
 }
 
 export interface Dashboard {

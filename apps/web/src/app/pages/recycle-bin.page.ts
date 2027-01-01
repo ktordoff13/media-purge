@@ -30,7 +30,14 @@ import { BytesPipe } from '../core/pipes';
         @for (entry of entries(); track entry.id) {
           <div class="bin-card" [class.resolved]="entry.status !== 'binned'">
             <div class="bin-body">
-              <div class="bin-title">{{ entry.title }}</div>
+              <div class="bin-title-row">
+                <span class="bin-title">{{ entry.title }}</span>
+                @if (entry.origin === 'downgrade') {
+                  <span class="origin-chip" matTooltip="Original file parked during a downgrade; restoring also reverts the Radarr/Sonarr quality profile">
+                    Downgrade backup
+                  </span>
+                }
+              </div>
               <div class="muted bin-meta">
                 {{ entry.files.length }} file(s) · moved {{ entry.movedAt | date: 'medium' }}
                 @if (entry.status === 'binned') {
@@ -43,7 +50,13 @@ import { BytesPipe } from '../core/pipes';
             <div class="bin-size">{{ entry.sizeBytes | bytes }}</div>
             @if (entry.status === 'binned') {
               <div class="bin-actions">
-                <button matButton (click)="restore(entry)">
+                <button
+                  matButton
+                  [matTooltip]="entry.origin === 'downgrade'
+                    ? 'Move original file(s) back and revert the Radarr/Sonarr quality profile'
+                    : 'Move file(s) back to their original paths'"
+                  (click)="restore(entry)"
+                >
                   <mat-icon>restore</mat-icon> Restore
                 </button>
                 <button matButton matTooltip="Skip retention and delete now" class="danger" (click)="purge(entry)">
@@ -62,7 +75,10 @@ import { BytesPipe } from '../core/pipes';
       background: var(--mat-sys-surface-container); padding: 14px 20px; }
     .bin-card.resolved { opacity: 0.55; }
     .bin-body { flex: 1; min-width: 0; }
+    .bin-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .bin-title { font: var(--mat-sys-title-medium); }
+    .origin-chip { font: var(--mat-sys-label-small); border: 1px solid var(--mat-sys-tertiary);
+      color: var(--mat-sys-tertiary); border-radius: 999px; padding: 1px 8px; }
     .bin-meta { font: var(--mat-sys-body-small); margin-top: 2px; }
     .bin-size { font: var(--mat-sys-title-medium); font-variant-numeric: tabular-nums; }
     .bin-actions { display: flex; gap: 4px; }
@@ -92,6 +108,14 @@ export class RecycleBinPage implements OnInit {
   }
 
   restore(entry: RecycleBinEntry): void {
+    if (
+      entry.origin === 'downgrade' &&
+      !confirm(
+        `Restore "${entry.title}" from the recycle bin and switch its Radarr/Sonarr quality profile back?`,
+      )
+    ) {
+      return;
+    }
     this.api.restore(entry.id).subscribe({
       next: () => {
         this.snack.open(`Restored "${entry.title}"`, 'OK', { duration: 4000 });
@@ -106,8 +130,10 @@ export class RecycleBinPage implements OnInit {
       return;
     }
     this.api.purge(entry.id).subscribe({
-      next: () => {
-        this.snack.open(`Purged "${entry.title}"`, 'OK', { duration: 4000 });
+      next: (res) => {
+        this.snack.open(res?.message ?? `Purged "${entry.title}"`, 'OK', {
+          duration: res?.dryRun ? 7000 : 4000,
+        });
         this.load();
       },
       error: (err) => this.snack.open(err?.error?.message ?? 'Purge failed', 'OK', { duration: 8000 }),

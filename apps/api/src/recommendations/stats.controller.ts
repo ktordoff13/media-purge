@@ -41,6 +41,10 @@ class SetupStatusDto {
   @ApiProperty() dryRun: boolean;
   @ApiProperty({ nullable: true, type: String }) scanCron: string | null;
   @ApiProperty() aiEnabled: boolean;
+  @ApiProperty({ nullable: true, type: String })
+  radarrDowngradeProfileName: string | null;
+  @ApiProperty({ nullable: true, type: String })
+  sonarrDowngradeProfileName: string | null;
 }
 
 class DashboardDto {
@@ -123,6 +127,14 @@ export class StatsController {
       dryRun: general.dryRun,
       scanCron: general.scanCron,
       aiEnabled: ai.enabled,
+      radarrDowngradeProfileName:
+        radarr.enabled && radarr.downgradeProfileId != null
+          ? (radarr.downgradeProfileName ?? 'smaller profile')
+          : null,
+      sonarrDowngradeProfileName:
+        sonarr.enabled && sonarr.downgradeProfileId != null
+          ? (sonarr.downgradeProfileName ?? 'smaller profile')
+          : null,
     };
   }
 
@@ -134,16 +146,25 @@ export class StatsController {
       where: {},
       order: { id: 'DESC' },
     });
+    // Use the latest *completed* scan for library & recommendation stats so
+    // the dashboard stays populated while a scan is running or if one failed.
+    const statsScan =
+      lastScan?.status === 'completed'
+        ? lastScan
+        : await this.scans.findOne({
+            where: { status: 'completed' },
+            order: { id: 'DESC' },
+          });
     let openRecommendations = 0;
     let reclaimableBytes = 0;
     let libraries: LibraryStatDto[] = [];
-    if (lastScan) {
+    if (statsScan) {
       const open = await this.recs
         .createQueryBuilder('r')
         .select('COUNT(*)', 'count')
         .addSelect('COALESCE(SUM(r.sizeBytes), 0)', 'bytes')
         .where('r.scanId = :id AND r.status = :status', {
-          id: lastScan.id,
+          id: statsScan.id,
           status: 'open',
         })
         .getRawOne<{ count: string; bytes: string }>();
@@ -158,7 +179,7 @@ export class StatsController {
             .addSelect('COUNT(*)', 'count')
             .addSelect('COALESCE(SUM(r.sizeBytes), 0)', 'bytes')
             .where('r.scanId = :id AND r.status = :status', {
-              id: lastScan.id,
+              id: statsScan.id,
               status: 'open',
             })
             .groupBy('mi.libraryName')
@@ -174,7 +195,7 @@ export class StatsController {
           .select('i.libraryName', 'libraryName')
           .addSelect('COUNT(*)', 'itemCount')
           .addSelect('COALESCE(SUM(i.sizeBytes), 0)', 'sizeBytes')
-          .where('i.scanId = :id', { id: lastScan.id })
+          .where('i.scanId = :id', { id: statsScan.id })
           .groupBy('i.libraryName')
           .orderBy('sizeBytes', 'DESC')
           .getRawMany<{

@@ -120,6 +120,23 @@ describe('ArrService.beginDowngrade', () => {
     const noId = { ...movie, externalIds: {} } as MediaItem;
     await expect(service().beginDowngrade(noId)).rejects.toThrow(/TMDB/);
   });
+
+  it('falls back to IMDB id when TMDB id is absent', async () => {
+    const imdbOnly = {
+      ...movie,
+      externalIds: { imdb: 'tt0133093' },
+    } as MediaItem;
+    mockedGet.mockResolvedValue([
+      { id: 12, title: 'Big Movie', monitored: false, qualityProfileId: 3 },
+    ]);
+    mockedSend.mockResolvedValue(null);
+
+    const begin = await service().beginDowngrade(imdbOnly);
+    expect(begin.arrId).toBe(12);
+    expect((mockedGet.mock.calls[0] as [string])[0]).toContain(
+      'imdbId=tt0133093',
+    );
+  });
 });
 
 describe('ArrService.finishDowngrade', () => {

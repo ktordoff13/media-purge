@@ -77,6 +77,8 @@ export interface MediaServerProvider {
   ): Promise<RemoteMediaItem[]>;
   /** Absolute URL for an item's poster image, for the API's image proxy. */
   imageUrl(source: MediaSource, thumbPath: string): string | null;
+  /** Optional headers required when fetching the poster image (e.g. auth headers). */
+  imageHeaders?(source: MediaSource): Record<string, string>;
 }
 
 /**

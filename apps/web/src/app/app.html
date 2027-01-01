@@ -91,3 +91,30 @@
     <router-outlet />
   </mat-sidenav-content>
 </mat-sidenav-container>
+
+@if (apiKey.authRequired()) {
+  <div class="auth-backdrop">
+    <form class="auth-card" (ngSubmit)="unlock()">
+      <div class="auth-title">
+        <mat-icon>lock</mat-icon>
+        API key required
+      </div>
+      <p class="muted auth-desc">
+        This Media Purge instance is protected by an API key. Enter the key configured under
+        Settings → Security to continue.
+      </p>
+      <mat-form-field appearance="outline" class="auth-field">
+        <mat-label>X-Api-Key</mat-label>
+        <input matInput type="password" name="apiKey" [(ngModel)]="apiKeyDraft" autocomplete="current-password" required />
+      </mat-form-field>
+      @if (unlockError()) {
+        <div class="auth-error">{{ unlockError() }}</div>
+      }
+      <div class="auth-actions">
+        <button matButton="filled" type="submit" [disabled]="unlocking() || !apiKeyDraft.trim()">
+          {{ unlocking() ? 'Checking…' : 'Unlock' }}
+        </button>
+      </div>
+    </form>
+  </div>
+}

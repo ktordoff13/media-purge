@@ -69,9 +69,13 @@ export class ItemsController {
       throw new NotFoundException('No poster for this item');
     const source = await this.sources.findOneBy({ id: item.sourceId });
     if (!source) throw new NotFoundException('Source gone');
-    const url = this.registry.get(source.type).imageUrl(source, item.thumbPath);
+    const provider = this.registry.get(source.type);
+    const url = provider.imageUrl(source, item.thumbPath);
     if (!url) throw new NotFoundException('No poster URL');
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    const upstream = await fetch(url, {
+      headers: provider.imageHeaders?.(source),
+      signal: AbortSignal.timeout(20_000),
+    });
     if (!upstream.ok) throw new NotFoundException('Poster fetch failed');
     res.setHeader(
       'Content-Type',

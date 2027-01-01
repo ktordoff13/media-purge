@@ -10,6 +10,77 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+### Added
+
+- **Excluded libraries picker in Settings.** Saved media sources now let you
+  load their libraries and choose which ones to skip during scans directly in
+  Settings → Media sources.
+- **API-key unlock flow in the web UI.** When `Settings → Security → API key`
+  is enabled, the web UI now sends `X-Api-Key` automatically (including for
+  Activity CSV exports), prompts for the key on `401` instead of locking you
+  out, and stays in sync when you set or clear the key.
+- **Recommendations usability upgrades.** Added instant title search, "Select
+  all visible", bulk **Protect** and bulk **Downgrade** actions, a **Retry
+  downgrade** button on stalled `Downgrading` items, and library deep-links
+  from Dashboard library cards (`?library=...`).
+- **Radarr IMDB fallback.** Movie lookups in Radarr now fall back to `imdbId`
+  when a movie lacks a TMDB id (or isn't matched by TMDB).
+- **Frontend unit test suite in CI.** Added Vitest coverage for `apps/web` and
+  wired it into `ci.yml`, alongside new API safety specs for `CleanupService`,
+  `MaintenanceService`, `ApiKeyGuard`, and `ScanService`.
+
+### Fixed
+
+- **Dry-run mode now guards recycle-bin purges too.** Both manual "Purge now"
+  and the hourly retention cron now respect `general.dryRun` instead of
+  deleting binned files while dry-run is enabled. Restore and purge operations
+  are also guarded against concurrent requests.
+- **Atomic-style rollback on failed multi-file moves.** If moving a multi-file
+  item (e.g., a TV show) to the recycle bin fails mid-batch, already-moved
+  files are rolled back to their original paths instead of being stranded in
+  the bin without a database entry.
+- **Unprotecting an item after a restart works properly.** Startup backfill of
+  `settled_item` now skips protected items, so removing protection later no
+  longer leaves a permanent suppression behind.
+- **Stale scan recovery & stable dashboard.** Scans interrupted by a container
+  restart are marked `failed` on startup instead of staying `running` forever
+  and looping dashboard polls. The dashboard and recommendations list now use
+  the latest *completed* scan (and pending `downgrading` items remain visible
+  across scans).
+- **Path-mapping segment boundaries.** `translatePath` now respects `/`
+  boundaries, preventing a mapping like `/media` → `/mnt/media` from corrupting
+  sibling paths like `/media-4k/...`.
+- **Jellyfin 12 API authentication.** API requests, maintenance tasks, and
+  proxied poster images now authenticate with the `Authorization: MediaBrowser
+  Token="..."` header instead of `X-Emby-Token` / `?api_key=`.
+- **Recommendations library dropdown & queue summaries.** Filtering by one
+  library no longer hides the other libraries in the dropdown, Recycle Bin
+  badges downgrade backups with profile-revert confirmation, and purge queue
+  toasts accurately distinguish downgrades from deletions.
+- **Cron validation & instant reload.** Invalid scan cron expressions are
+  rejected immediately on save, and valid schedule changes take effect right
+  away without waiting up to 5 minutes.
+
+### Changed
+
+- **Secret masking & hardened auth.** `GET /sources`, `GET /settings/radarr`,
+  `GET /settings/sonarr`, and `GET /settings/security` now mask stored secrets
+  (`••••••••`) while preserving existing values on `PUT` unless changed;
+  `RecommendationsPage` reads capability flags from `/stats/setup` without
+  fetching *arr settings; `ApiKeyGuard` uses `crypto.timingSafeEqual`.
+- **Clearer `duplicate-versions` rule wording.** Explicitly notes that
+  approving moves all file copies to the recycle bin.
+- **Strict CI linting.** `npm run lint` now checks without `--fix` so CI
+  catches formatting/lint drift (`npm run lint:fix` applies auto-fixes).
+
+### Notes for existing installs
+
+- Fully non-breaking — no schema drops or manual migration required.
+- If you previously enabled `Settings → Security → API key`, reload the UI and
+  enter your key once in the unlock prompt to store it in the browser.
+
 ## [0.3.1] - 2026-09-08
 
 ### Fixed

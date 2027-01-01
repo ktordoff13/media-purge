@@ -61,14 +61,14 @@ const duplicateVersions: CleanupRule = {
   key: 'duplicate-versions',
   name: 'Duplicate versions',
   description:
-    'The server holds multiple file versions of this item; all but the best copy are pure overhead.',
+    'The server holds multiple file versions of this item. Note: approving bins all files of the item — inspect the copies or use Downgrade if you want to keep one version.',
   defaultParams: { points: 30 },
   requires: ['multiVersion'],
   evaluate(item, ctx) {
     if (item.versionCount < 2) return null;
     return {
       points: ctx.params.points,
-      reason: `${item.versionCount} copies on disk — keep the best, drop the rest`,
+      reason: `${item.versionCount} copies on disk (approving moves all copies to the recycle bin)`,
     };
   },
 };

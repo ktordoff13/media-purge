@@ -31,7 +31,7 @@ export class RecycleBinController {
     summary: 'Permanently delete an entry now, without waiting for retention',
   })
   async purge(@Param('id', ParseIntPipe) id: number) {
-    await this.cleanup.purge(id);
-    return { purged: true };
+    const res = await this.cleanup.purge(id);
+    return { purged: !res.dryRun, dryRun: res.dryRun, message: res.message };
   }
 }

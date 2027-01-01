@@ -1,11 +1,13 @@
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
@@ -25,6 +27,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
     MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatProgressBarModule,
     MatProgressSpinnerModule,
     MatSelectModule,
@@ -70,9 +73,18 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
             }
           </mat-select>
         </mat-form-field>
+        <mat-form-field appearance="outline" class="search-field">
+          <mat-label>Search title</mat-label>
+          <input matInput [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Filter by title…" />
+          @if (search()) {
+            <button matIconButton matSuffix aria-label="Clear search" (click)="search.set('')">
+              <mat-icon>close</mat-icon>
+            </button>
+          }
+        </mat-form-field>
         <div class="spacer"></div>
         <div class="total muted">
-          {{ recs().length }} items · {{ totalBytes() | bytes }} total
+          {{ filteredRecs().length }} items · {{ totalBytes() | bytes }} total
         </div>
         @if (status === 'open' && aiEnabled()) {
           <button matButton (click)="askAi()" matTooltip="Ask your local AI to flag items you might regret deleting — just for fun, never changes scores">
@@ -81,10 +93,30 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
         }
       </div>
 
+      @if (status === 'open' && filteredRecs().length) {
+        <div class="select-all-row">
+          <mat-checkbox
+            [checked]="allVisibleSelected()"
+            [indeterminate]="someVisibleSelected()"
+            (change)="toggleAllVisible($event.checked)"
+          >
+            Select all visible ({{ filteredRecs().length }})
+          </mat-checkbox>
+        </div>
+      }
+
       @if (selected().size && status === 'open') {
         <div class="bulk-bar">
           <span>{{ selected().size }} selected · {{ selectedBytes() | bytes }}</span>
           <span class="spacer"></span>
+          <button matButton (click)="bulk('protect')" [disabled]="bulkActing() !== null">
+            @if (bulkActing() === 'protect') {
+              <mat-progress-spinner mode="indeterminate" diameter="18" />
+            } @else {
+              <mat-icon>shield</mat-icon>
+            }
+            Protect
+          </button>
           <button matButton (click)="bulk('dismiss')" [disabled]="bulkActing() !== null">
             @if (bulkActing() === 'dismiss') {
               <mat-progress-spinner mode="indeterminate" diameter="18" />
@@ -93,6 +125,18 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
             }
             Dismiss
           </button>
+          @if (selectedDowngradeIds().length) {
+            <button
+              matButton
+              class="downgrade"
+              (click)="bulkDowngrade()"
+              [disabled]="bulkActing() !== null || purge.active()"
+              [matTooltip]="'Queue downgrade for ' + selectedDowngradeIds().length + ' eligible item(s)'"
+            >
+              <mat-icon>compress</mat-icon>
+              Downgrade ({{ selectedDowngradeIds().length }})
+            </button>
+          }
           <button matButton="filled" (click)="bulk('approve')" [disabled]="bulkActing() !== null || purge.active()">
             <mat-icon>delete_sweep</mat-icon>
             Approve deletion
@@ -102,15 +146,21 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
 
       @if (loading()) {
         <mat-progress-bar mode="indeterminate" />
-      } @else if (!recs().length) {
+      } @else if (!filteredRecs().length) {
         <div class="empty">
           <mat-icon>task_alt</mat-icon>
-          <p>Nothing here. Run a scan from the dashboard, or relax your rules.</p>
+          <p>
+            @if (recs().length && search()) {
+              No items match "{{ search() }}".
+            } @else {
+              Nothing here. Run a scan from the dashboard, or relax your rules.
+            }
+          </p>
         </div>
       }
 
       <div class="rec-list">
-        @for (rec of recs(); track rec.id) {
+        @for (rec of filteredRecs(); track rec.id) {
           <div class="rec-card" [class.expanded]="expanded() === rec.id">
             <div class="rec-main">
               @if (status === 'open') {
@@ -181,6 +231,22 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                       }
                     </button>
                   </div>
+                } @else if (status === 'downgrading' && downgradeTooltip(rec)) {
+                  <div class="rec-actions">
+                    <button
+                      matIconButton
+                      matTooltip="Retry downgrade — re-runs *arr rescan & search (already parked files are reused)"
+                      class="downgrade"
+                      (click)="downgrade(rec)"
+                      [disabled]="acting().has(rec.id) || purge.pending().has(rec.id)"
+                    >
+                      @if (purge.pending().has(rec.id)) {
+                        <mat-progress-spinner mode="indeterminate" diameter="20" />
+                      } @else {
+                        <mat-icon>refresh</mat-icon>
+                      }
+                    </button>
+                  </div>
                 }
               </div>
             </div>
@@ -224,8 +290,10 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
   styles: `
     .filter-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
     .dense { width: 170px; }
+    .search-field { width: 220px; }
+    .select-all-row { margin: 4px 0 8px 16px; }
     .total { font-variant-numeric: tabular-nums; }
-    .bulk-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; margin-bottom: 12px;
+    .bulk-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; margin-bottom: 12px; flex-wrap: wrap;
       border-radius: 12px; background: color-mix(in srgb, var(--mat-sys-primary) 15%, transparent); }
     button mat-progress-spinner { display: inline-block; vertical-align: middle;
       --mdc-circular-progress-active-indicator-color: currentColor; }
@@ -271,6 +339,7 @@ export class RecommendationsPage implements OnInit {
   readonly api = inject(ApiService);
   readonly purge = inject(PurgeQueueService);
   private readonly snack = inject(MatSnackBar);
+  private readonly route = inject(ActivatedRoute);
 
   // Reload the list whenever the purge queue finishes an item, so approved
   // rows disappear as they complete (including while a batch is running).
@@ -286,19 +355,45 @@ export class RecommendationsPage implements OnInit {
   library = '';
 
   readonly recs = signal<Recommendation[]>([]);
+  readonly search = signal('');
   readonly loading = signal(false);
   readonly selected = signal<Set<number>>(new Set());
   /** Rec ids with an in-flight action — their row buttons are disabled meanwhile. */
   readonly acting = signal<ReadonlySet<number>>(new Set());
-  readonly bulkActing = signal<'approve' | 'dismiss' | null>(null);
+  readonly bulkActing = signal<'approve' | 'dismiss' | 'protect' | null>(null);
   readonly expanded = signal<number | null>(null);
-  readonly libraries = computed(() => [...new Set(this.recs().map((r) => r.mediaItem.libraryName))].sort());
-  readonly totalBytes = computed(() => this.recs().reduce((sum, r) => sum + Number(r.sizeBytes), 0));
+  private readonly knownLibraries = signal<string[]>([]);
+  readonly libraries = computed(() => {
+    const set = new Set(this.knownLibraries());
+    for (const r of this.recs()) set.add(r.mediaItem.libraryName);
+    if (this.library) set.add(this.library);
+    return [...set].sort();
+  });
+  readonly filteredRecs = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    if (!q) return this.recs();
+    return this.recs().filter((r) => r.mediaItem.title.toLowerCase().includes(q));
+  });
+  readonly totalBytes = computed(() => this.filteredRecs().reduce((sum, r) => sum + Number(r.sizeBytes), 0));
   readonly selectedBytes = computed(() =>
     this.recs()
       .filter((r) => this.selected().has(r.id))
       .reduce((sum, r) => sum + Number(r.sizeBytes), 0),
   );
+  readonly selectedDowngradeIds = computed(() =>
+    this.recs()
+      .filter((r) => this.selected().has(r.id) && !!this.downgradeProfiles()[r.mediaItem.type])
+      .map((r) => r.id),
+  );
+  readonly allVisibleSelected = computed(() => {
+    const visible = this.filteredRecs();
+    return visible.length > 0 && visible.every((r) => this.selected().has(r.id));
+  });
+  readonly someVisibleSelected = computed(() => {
+    const visible = this.filteredRecs();
+    const count = visible.filter((r) => this.selected().has(r.id)).length;
+    return count > 0 && count < visible.length;
+  });
 
   readonly aiEnabled = signal(false);
   /** Per media type: the downgrade profile name when the action is available. */
@@ -308,17 +403,19 @@ export class RecommendationsPage implements OnInit {
   });
 
   ngOnInit(): void {
+    const libParam = this.route.snapshot.queryParamMap.get('library');
+    if (libParam) this.library = libParam;
     this.load();
-    // The AI advisor is strictly opt-in; hide its UI entirely unless enabled.
-    this.api.aiSettings().subscribe((a) => this.aiEnabled.set(a.enabled));
-    // The downgrade button only shows when the matching *arr has a profile picked.
-    this.api.arr('radarr').subscribe((a) => {
-      if (a.enabled && a.downgradeProfileId != null)
-        this.downgradeProfiles.update((p) => ({ ...p, movie: a.downgradeProfileName ?? 'smaller profile' }));
+    this.api.dashboard().subscribe((d) => {
+      this.knownLibraries.set(d.libraries.map((l) => l.libraryName));
     });
-    this.api.arr('sonarr').subscribe((a) => {
-      if (a.enabled && a.downgradeProfileId != null)
-        this.downgradeProfiles.update((p) => ({ ...p, show: a.downgradeProfileName ?? 'smaller profile' }));
+    // Capabilities come from setupStatus — no raw *arr secrets ever fetched here.
+    this.api.setupStatus().subscribe((s) => {
+      this.aiEnabled.set(s.aiEnabled);
+      this.downgradeProfiles.set({
+        movie: s.radarrDowngradeProfileName ?? null,
+        show: s.sonarrDowngradeProfileName ?? null,
+      });
     });
   }
 
@@ -340,6 +437,15 @@ export class RecommendationsPage implements OnInit {
     const next = new Set(this.selected());
     if (next.has(id)) next.delete(id);
     else next.add(id);
+    this.selected.set(next);
+  }
+
+  toggleAllVisible(checked: boolean): void {
+    const next = new Set(this.selected());
+    for (const r of this.filteredRecs()) {
+      if (checked) next.add(r.id);
+      else next.delete(r.id);
+    }
     this.selected.set(next);
   }
 
@@ -397,7 +503,14 @@ export class RecommendationsPage implements OnInit {
     });
   }
 
-  bulk(action: 'approve' | 'dismiss'): void {
+  bulkDowngrade(): void {
+    const ids = this.selectedDowngradeIds();
+    if (!ids.length) return;
+    this.selected.set(new Set());
+    this.purge.enqueue(ids, 'downgrade');
+  }
+
+  bulk(action: 'approve' | 'dismiss' | 'protect'): void {
     if (this.bulkActing()) return;
     if (action === 'approve') {
       // Approvals run through the server-side purge queue; progress shows in
@@ -413,8 +526,9 @@ export class RecommendationsPage implements OnInit {
       next: ({ results }) => {
         this.bulkActing.set(null);
         const failed = results.filter((r) => !r.ok);
+        const verb = action === 'protect' ? 'protected' : `${action}ed`;
         const note = failed.length ? ` (${failed.length} failed: ${failed[0].message})` : '';
-        this.snack.open(`${results.length - failed.length} ${action}d${note}`, 'OK', { duration: 6000 });
+        this.snack.open(`${results.length - failed.length} ${verb}${note}`, 'OK', { duration: 6000 });
         this.load();
       },
       error: (err) => {

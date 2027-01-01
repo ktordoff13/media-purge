@@ -17,6 +17,7 @@ import { Recommendation } from '../database/entities/recommendation.entity';
 import type { RecommendationStatus } from '../database/entities/recommendation.entity';
 import { MediaItem } from '../database/entities/media-item.entity';
 import { ProtectedItem } from '../database/entities/protected-item.entity';
+import { Scan } from '../database/entities/scan.entity';
 import { CleanupService } from '../cleanup/cleanup.service';
 import { PurgeJobsService } from '../cleanup/purge-jobs.service';
 import { ActivityService } from '../activity/activity.service';
@@ -27,9 +28,9 @@ class BulkActionDto {
   @ArrayNotEmpty()
   ids: number[];
 
-  @ApiProperty({ enum: ['approve', 'dismiss', 'downgrade'] })
-  @IsIn(['approve', 'dismiss', 'downgrade'])
-  action: 'approve' | 'dismiss' | 'downgrade';
+  @ApiProperty({ enum: ['approve', 'dismiss', 'downgrade', 'protect'] })
+  @IsIn(['approve', 'dismiss', 'downgrade', 'protect'])
+  action: 'approve' | 'dismiss' | 'downgrade' | 'protect';
 }
 
 class QueueApprovalsDto {
@@ -58,6 +59,7 @@ export class RecommendationsController {
     @InjectRepository(ProtectedItem)
     private readonly protectedItems: Repository<ProtectedItem>,
     @InjectRepository(MediaItem) private readonly items: Repository<MediaItem>,
+    @InjectRepository(Scan) private readonly scans: Repository<Scan>,
     private readonly cleanup: CleanupService,
     private readonly purgeJobs: PurgeJobsService,
     private readonly activity: ActivityService,
@@ -132,18 +134,31 @@ export class RecommendationsController {
     @Query('library') library?: string,
   ) {
     let effectiveScanId = scanId ? Number(scanId) : undefined;
-    if (!effectiveScanId) {
-      const latest = await this.recs
-        .createQueryBuilder('r')
-        .select('MAX(r.scanId)', 'max')
-        .getRawOne<{ max: number }>();
-      effectiveScanId = latest?.max ?? 0;
+    // Pending downgrades span scans until a later scan confirms the swap,
+    // so show all of them when no scanId is specified.
+    if (!effectiveScanId && status !== 'downgrading') {
+      const latestCompleted = await this.scans.findOne({
+        where: { status: 'completed' },
+        order: { id: 'DESC' },
+        select: { id: true },
+      });
+      if (latestCompleted) {
+        effectiveScanId = latestCompleted.id;
+      } else {
+        const latest = await this.recs
+          .createQueryBuilder('r')
+          .select('MAX(r.scanId)', 'max')
+          .getRawOne<{ max: number }>();
+        effectiveScanId = latest?.max ?? 0;
+      }
     }
     const qb = this.recs
       .createQueryBuilder('r')
       .innerJoinAndSelect('r.mediaItem', 'item')
-      .where('r.scanId = :scanId', { scanId: effectiveScanId })
-      .andWhere('r.status = :status', { status });
+      .where('r.status = :status', { status });
+    if (effectiveScanId !== undefined) {
+      qb.andWhere('r.scanId = :scanId', { scanId: effectiveScanId });
+    }
     if (library) qb.andWhere('item.libraryName = :library', { library });
     qb.orderBy(
       sort === 'size' ? 'r.sizeBytes' : 'r.totalScore',
@@ -191,6 +206,7 @@ export class RecommendationsController {
       try {
         if (dto.action === 'approve') await this.cleanup.approve(id);
         else if (dto.action === 'downgrade') await this.cleanup.downgrade(id);
+        else if (dto.action === 'protect') await this.protect(id);
         else await this.cleanup.dismiss(id);
         results.push({ id, ok: true });
       } catch (err) {

@@ -15,6 +15,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MediaSource } from '../database/entities/media-source.entity';
 import { ProviderRegistry } from '../providers/provider-registry.service';
+import { maskSecret, unmaskSecret } from '../settings/settings.service';
 import {
   ConnectionTestResultDto,
   CreateSourceDto,
@@ -49,20 +50,22 @@ export class SourcesController {
 
   @Get()
   @ApiOperation({ summary: 'List configured media sources' })
-  list() {
-    return this.repo.find({ order: { id: 'ASC' } });
+  async list() {
+    const all = await this.repo.find({ order: { id: 'ASC' } });
+    return all.map((s) => this.redact(s));
   }
 
   @Post()
   @ApiOperation({ summary: 'Add a media source (Plex or Jellyfin server)' })
-  create(@Body() dto: CreateSourceDto) {
+  async create(@Body() dto: CreateSourceDto) {
     this.registry.get(dto.type); // validates the type is registered
     this.logger.log(
       `Adding ${dto.type} source "${dto.name}" at ${dto.baseUrl}`,
     );
-    return this.repo.save(
+    const saved = await this.repo.save(
       this.repo.create({ excludedLibraryIds: [], enabled: true, ...dto }),
     );
+    return this.redact(saved);
   }
 
   @Post('test')
@@ -92,7 +95,12 @@ export class SourcesController {
     this.logger.log(
       `Updating source ${id} ("${source.name}") — enabled: ${dto.enabled}, url: ${dto.baseUrl}`,
     );
-    return this.repo.save({ ...source, ...dto });
+    const saved = await this.repo.save({
+      ...source,
+      ...dto,
+      token: unmaskSecret(dto.token, source.token),
+    });
+    return this.redact(saved);
   }
 
   @Delete(':id')
@@ -127,6 +135,10 @@ export class SourcesController {
   ): Promise<RemoteLibraryDto[]> {
     const source = await this.mustFind(id);
     return this.registry.get(source.type).listLibraries(source);
+  }
+
+  private redact(source: MediaSource): MediaSource {
+    return { ...source, token: maskSecret(source.token) };
   }
 
   private async mustFind(id: number): Promise<MediaSource> {

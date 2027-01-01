@@ -86,7 +86,7 @@ export class ApiService {
   protect(id: number): Observable<unknown> {
     return this.http.post(`${BASE}/recommendations/${id}/protect`, {});
   }
-  bulk(ids: number[], action: 'approve' | 'dismiss') {
+  bulk(ids: number[], action: 'approve' | 'dismiss' | 'protect') {
     return this.http.post<{ results: { id: number; ok: boolean; message?: string }[] }>(
       `${BASE}/recommendations/bulk`,
       { ids, action },
@@ -139,8 +139,11 @@ export class ApiService {
   restore(id: number) {
     return this.http.post(`${BASE}/recycle-bin/${id}/restore`, {});
   }
-  purge(id: number) {
-    return this.http.post(`${BASE}/recycle-bin/${id}/purge`, {});
+  purge(id: number): Observable<{ purged: boolean; dryRun?: boolean; message?: string }> {
+    return this.http.post<{ purged: boolean; dryRun?: boolean; message?: string }>(
+      `${BASE}/recycle-bin/${id}/purge`,
+      {},
+    );
   }
 
   // Activity
@@ -148,6 +151,9 @@ export class ApiService {
     const params: Record<string, string> = { limit: '200' };
     if (type) params['type'] = type;
     return this.http.get<{ items: ActivityEntry[]; total: number }>(`${BASE}/activity`, { params });
+  }
+  exportActivityCsv(): Observable<Blob> {
+    return this.http.get(`${BASE}/activity/export.csv`, { responseType: 'blob' });
   }
 
   // Protected items
@@ -200,8 +206,8 @@ export class ApiService {
   arr(kind: 'radarr' | 'sonarr'): Observable<ArrSettings> {
     return this.http.get<ArrSettings>(`${BASE}/settings/${kind}`);
   }
-  saveArr(kind: 'radarr' | 'sonarr', s: ArrSettings) {
-    return this.http.put(`${BASE}/settings/${kind}`, s);
+  saveArr(kind: 'radarr' | 'sonarr', s: ArrSettings): Observable<ArrSettings> {
+    return this.http.put<ArrSettings>(`${BASE}/settings/${kind}`, s);
   }
   testArr(kind: 'radarr' | 'sonarr'): Observable<ConnectionTestResult> {
     return this.http.post<ConnectionTestResult>(`${BASE}/integrations/${kind}/test`, {});
@@ -218,8 +224,8 @@ export class ApiService {
   security(): Observable<SecuritySettings> {
     return this.http.get<SecuritySettings>(`${BASE}/settings/security`);
   }
-  saveSecurity(s: SecuritySettings) {
-    return this.http.put(`${BASE}/settings/security`, s);
+  saveSecurity(s: SecuritySettings): Observable<SecuritySettings> {
+    return this.http.put<SecuritySettings>(`${BASE}/settings/security`, s);
   }
 
   // AI advisor

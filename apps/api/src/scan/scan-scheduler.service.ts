@@ -22,6 +22,9 @@ export class ScanSchedulerService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    this.settings.onChange((key) => {
+      if (key === 'general') void this.refresh();
+    });
     await this.refresh();
   }
 

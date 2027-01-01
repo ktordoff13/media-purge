@@ -49,28 +49,7 @@ export class CleanupService implements OnModuleInit {
    * versions. Idempotent; runs at every startup, does nothing once caught up.
    */
   async onModuleInit(): Promise<void> {
-    const decided = await this.recs.find({
-      where: [
-        { status: 'dismissed' },
-        { status: 'downgrading' },
-        { status: 'downgraded' },
-      ],
-      relations: { mediaItem: true },
-    });
-    let added = 0;
-    for (const rec of decided) {
-      const created = await this.settle(
-        rec.mediaItem,
-        rec.status === 'dismissed' ? 'dismissed' : 'downgraded',
-      );
-      if (created) added++;
-    }
-    if (added)
-      this.logger.log(
-        `Backfilled ${added} settled item(s) from recommendation history`,
-      );
-
-    // Older protections lack external ids; capture them from scan data.
+    // Older protections lack external ids; capture them from scan data first.
     const bare = await this.protectedItems.findBy({ externalIds: IsNull() });
     for (const p of bare) {
       const item = await this.items.findOne({
@@ -83,6 +62,44 @@ export class CleanupService implements OnModuleInit {
         });
       }
     }
+
+    // Items on the protected list also have their recommendation marked
+    // 'dismissed' — skip them here so removing protection later does not
+    // leave a permanent settled_item suppression behind.
+    const protectedKeys = new Set(
+      (await this.protectedItems.find()).map(
+        (p) => `${p.sourceId}:${p.providerItemId}`,
+      ),
+    );
+
+    const decided = await this.recs.find({
+      where: [
+        { status: 'dismissed' },
+        { status: 'downgrading' },
+        { status: 'downgraded' },
+      ],
+      relations: { mediaItem: true },
+    });
+    let added = 0;
+    for (const rec of decided) {
+      if (
+        rec.status === 'dismissed' &&
+        protectedKeys.has(
+          `${rec.mediaItem.sourceId}:${rec.mediaItem.providerItemId}`,
+        )
+      ) {
+        continue;
+      }
+      const created = await this.settle(
+        rec.mediaItem,
+        rec.status === 'dismissed' ? 'dismissed' : 'downgraded',
+      );
+      if (created) added++;
+    }
+    if (added)
+      this.logger.log(
+        `Backfilled ${added} settled item(s) from recommendation history`,
+      );
   }
 
   /**
@@ -147,6 +164,7 @@ export class CleanupService implements OnModuleInit {
   }
 
   private readonly approving = new Set<number>();
+  private readonly binBusy = new Set<number>();
 
   private async doApprove(
     recommendationId: number,
@@ -456,60 +474,82 @@ export class CleanupService implements OnModuleInit {
   }
 
   async restore(binEntryId: number): Promise<void> {
-    const entry = await this.mustFindBinned(binEntryId);
-    this.logger.log(
-      `Restoring "${entry.title}" (${entry.files.length} file(s)) from the recycle bin`,
-    );
-    let warnedCrossFilesystem = false;
-    for (const f of entry.files) {
-      await fs.mkdir(path.dirname(f.originalPath), { recursive: true });
-      const crossFilesystem = await this.moveFile(
-        f.binPath,
-        f.originalPath,
-        !warnedCrossFilesystem,
+    if (this.binBusy.has(binEntryId)) {
+      throw new ConflictException(
+        `Recycle bin entry ${binEntryId} is already being processed`,
       );
-      if (crossFilesystem) warnedCrossFilesystem = true;
     }
-    await this.cleanupEmptyDir(entry);
-    await this.bin.update(entry.id, {
-      status: 'restored',
-      resolvedAt: new Date(),
-    });
-    await this.recs.update(entry.recommendationId, {
-      status: 'restored',
-      resolvedAt: new Date(),
-    });
-    // Undo a downgrade's profile switch, so the *arr doesn't keep hunting
-    // for a smaller release of an item the user decided to keep as-is.
-    let revertNote: string | null = null;
-    if (
-      entry.origin === 'downgrade' &&
-      entry.previousQualityProfileId != null
-    ) {
-      const rec = await this.recs.findOne({
-        where: { id: entry.recommendationId },
-        relations: { mediaItem: true },
-      });
-      if (rec) {
-        revertNote = await this.arr.revertProfile(
-          rec.mediaItem,
-          entry.previousQualityProfileId,
+    this.binBusy.add(binEntryId);
+    try {
+      const entry = await this.mustFindBinned(binEntryId);
+      this.logger.log(
+        `Restoring "${entry.title}" (${entry.files.length} file(s)) from the recycle bin`,
+      );
+      let warnedCrossFilesystem = false;
+      for (const f of entry.files) {
+        await fs.mkdir(path.dirname(f.originalPath), { recursive: true });
+        const crossFilesystem = await this.moveFile(
+          f.binPath,
+          f.originalPath,
+          !warnedCrossFilesystem,
         );
-        if (revertNote) this.logger.log(`"${entry.title}": ${revertNote}`);
-        // The user changed their mind — the item may be suggested again.
-        await this.unsettle(rec.mediaItem);
+        if (crossFilesystem) warnedCrossFilesystem = true;
       }
+      await this.cleanupEmptyDir(entry);
+      await this.bin.update(entry.id, {
+        status: 'restored',
+        resolvedAt: new Date(),
+      });
+      await this.recs.update(entry.recommendationId, {
+        status: 'restored',
+        resolvedAt: new Date(),
+      });
+      // Undo a downgrade's profile switch, so the *arr doesn't keep hunting
+      // for a smaller release of an item the user decided to keep as-is.
+      let revertNote: string | null = null;
+      if (
+        entry.origin === 'downgrade' &&
+        entry.previousQualityProfileId != null
+      ) {
+        const rec = await this.recs.findOne({
+          where: { id: entry.recommendationId },
+          relations: { mediaItem: true },
+        });
+        if (rec) {
+          revertNote = await this.arr.revertProfile(
+            rec.mediaItem,
+            entry.previousQualityProfileId,
+          );
+          if (revertNote) this.logger.log(`"${entry.title}": ${revertNote}`);
+          // The user changed their mind — the item may be suggested again.
+          await this.unsettle(rec.mediaItem);
+        }
+      }
+      await this.activity.log(
+        'bin.restored',
+        `Restored "${entry.title}" (${entry.files.length} files) from the recycle bin${revertNote ? ` — ${revertNote}` : ''}`,
+        { binEntryId: entry.id, files: entry.files, revertNote },
+      );
+    } finally {
+      this.binBusy.delete(binEntryId);
     }
-    await this.activity.log(
-      'bin.restored',
-      `Restored "${entry.title}" (${entry.files.length} files) from the recycle bin${revertNote ? ` — ${revertNote}` : ''}`,
-      { binEntryId: entry.id, files: entry.files, revertNote },
-    );
   }
 
-  async purge(binEntryId: number): Promise<void> {
-    const entry = await this.mustFindBinned(binEntryId);
-    await this.purgeEntry(entry);
+  async purge(
+    binEntryId: number,
+  ): Promise<{ dryRun: boolean; message: string }> {
+    if (this.binBusy.has(binEntryId)) {
+      throw new ConflictException(
+        `Recycle bin entry ${binEntryId} is already being processed`,
+      );
+    }
+    this.binBusy.add(binEntryId);
+    try {
+      const entry = await this.mustFindBinned(binEntryId);
+      return await this.purgeEntry(entry);
+    } finally {
+      this.binBusy.delete(binEntryId);
+    }
   }
 
   /** Hourly retention job: permanently delete bin entries past their date. */
@@ -520,18 +560,47 @@ export class CleanupService implements OnModuleInit {
       .where("b.status = 'binned'")
       .andWhere('b.purgeAfter <= :now', { now: new Date().toISOString() })
       .getMany();
+    if (due.length === 0) return;
+    const { dryRun } = await this.settings.get('general');
+    if (dryRun) {
+      this.logger.log(
+        `[DRY RUN] Skipping retention purge for ${due.length} expired recycle-bin entry(s) while dry-run is enabled`,
+      );
+      return;
+    }
     for (const entry of due) {
+      if (this.binBusy.has(entry.id)) continue;
+      this.binBusy.add(entry.id);
       try {
         await this.purgeEntry(entry);
       } catch (err) {
         this.logger.error(
           `Retention purge failed for bin entry ${entry.id}: ${(err as Error).message}`,
         );
+      } finally {
+        this.binBusy.delete(entry.id);
       }
     }
   }
 
-  private async purgeEntry(entry: RecycleBinEntry): Promise<void> {
+  private async purgeEntry(
+    entry: RecycleBinEntry,
+  ): Promise<{ dryRun: boolean; message: string }> {
+    const { dryRun } = await this.settings.get('general');
+    if (dryRun) {
+      const message = `Dry run: would permanently delete "${entry.title}" (${entry.files.length} file(s), ${gb(Number(entry.sizeBytes))}). Disable dry-run in Settings to purge for real.`;
+      await this.activity.log(
+        'bin.purged',
+        `[DRY RUN] Would permanently delete "${entry.title}" (${entry.files.length} file(s), ${gb(Number(entry.sizeBytes))})`,
+        {
+          binEntryId: entry.id,
+          files: entry.files.map((f) => f.originalPath),
+        },
+        0,
+        true,
+      );
+      return { dryRun: true, message };
+    }
     this.logger.log(
       `Purging "${entry.title}" permanently (${entry.files.length} file(s), ${gb(Number(entry.sizeBytes))})`,
     );
@@ -561,6 +630,10 @@ export class CleanupService implements OnModuleInit {
       { binEntryId: entry.id, files: entry.files.map((f) => f.originalPath) },
       isDowngrade ? 0 : Number(entry.sizeBytes),
     );
+    return {
+      dryRun: false,
+      message: `Permanently deleted "${entry.title}"`,
+    };
   }
 
   async listBin(): Promise<RecycleBinEntry[]> {
@@ -596,23 +669,49 @@ export class CleanupService implements OnModuleInit {
     const moved: MovedFile[] = [];
     let crossFilesystemCount = 0;
     let warnedCrossFilesystem = false;
-    for (const [i, p] of paths.entries()) {
-      const target = await this.uniquePath(path.join(dir, path.basename(p)));
-      const started = Date.now();
-      const crossFilesystem = await this.moveFile(
-        p,
-        target,
-        !warnedCrossFilesystem,
-      );
-      if (crossFilesystem) {
-        crossFilesystemCount++;
-        warnedCrossFilesystem = true;
+    try {
+      for (const [i, p] of paths.entries()) {
+        const target = await this.uniquePath(path.join(dir, path.basename(p)));
+        const started = Date.now();
+        const crossFilesystem = await this.moveFile(
+          p,
+          target,
+          !warnedCrossFilesystem,
+        );
+        if (crossFilesystem) {
+          crossFilesystemCount++;
+          warnedCrossFilesystem = true;
+        }
+        this.logger.log(
+          `"${title}": moved ${p} (${Math.round((Date.now() - started) / 1000)}s)`,
+        );
+        moved.push({ originalPath: p, binPath: target });
+        onFileProgress?.(i + 1, paths.length);
       }
-      this.logger.log(
-        `"${title}": moved ${p} (${Math.round((Date.now() - started) / 1000)}s)`,
-      );
-      moved.push({ originalPath: p, binPath: target });
-      onFileProgress?.(i + 1, paths.length);
+    } catch (err) {
+      // Never leave half-moved files stranded in the bin without a DB row:
+      // roll back anything already moved in this batch before rethrowing.
+      if (moved.length) {
+        this.logger.warn(
+          `"${title}": move failed after ${moved.length}/${paths.length} file(s) — rolling back already-moved files`,
+        );
+        for (const f of [...moved].reverse()) {
+          try {
+            await fs.mkdir(path.dirname(f.originalPath), { recursive: true });
+            await this.moveFile(f.binPath, f.originalPath, false);
+          } catch (rollbackErr) {
+            this.logger.error(
+              `"${title}": rollback failed for ${f.binPath} → ${f.originalPath}: ${(rollbackErr as Error).message}`,
+            );
+          }
+        }
+      }
+      try {
+        await fs.rmdir(dir);
+      } catch {
+        // non-empty or already removed
+      }
+      throw err;
     }
     if (crossFilesystemCount) {
       this.logger.warn(

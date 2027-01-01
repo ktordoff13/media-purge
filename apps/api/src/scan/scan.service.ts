@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Scan } from '../database/entities/scan.entity';
@@ -20,7 +25,7 @@ import { SettingsService } from '../settings/settings.service';
 import { gb } from '../rules/rule.interface';
 
 @Injectable()
-export class ScanService {
+export class ScanService implements OnModuleInit {
   private readonly logger = new Logger(ScanService.name);
   private running = false;
 
@@ -44,6 +49,23 @@ export class ScanService {
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  /** Recover from a container restart mid-scan so rows never stay 'running'. */
+  async onModuleInit(): Promise<void> {
+    const stale = await this.scans.update(
+      { status: 'running' },
+      {
+        status: 'failed',
+        error: 'Interrupted by server restart',
+        finishedAt: new Date(),
+      },
+    );
+    if (stale.affected) {
+      this.logger.warn(
+        `Marked ${stale.affected} interrupted scan(s) as failed after restart`,
+      );
+    }
   }
 
   /** Kick off a scan in the background; returns the scan row immediately. */

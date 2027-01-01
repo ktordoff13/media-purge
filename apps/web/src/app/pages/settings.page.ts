@@ -9,6 +9,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ApiKeyService } from '../core/api-key.service';
 import { ApiService } from '../core/api.service';
 import { DryRunStateService } from '../core/dry-run-state.service';
 import {
@@ -21,8 +22,11 @@ import {
   ProtectedItem,
   ProviderType,
   QualityProfile,
+  RemoteLibrary,
   SecuritySettings,
 } from '../core/models';
+
+const SECRET_MASK = '••••••••';
 
 interface EditableSource extends Partial<MediaSource> {
   testResult?: string;
@@ -30,6 +34,8 @@ interface EditableSource extends Partial<MediaSource> {
   dirty?: boolean;
   /** Fingerprint of the last loaded/saved state; dirty = current differs. */
   pristine?: string;
+  libraries?: RemoteLibrary[];
+  loadingLibraries?: boolean;
 }
 
 @Component({
@@ -87,6 +93,28 @@ interface EditableSource extends Partial<MediaSource> {
                     >help</mat-icon>
                   </mat-form-field>
                 </div>
+                @if (source.id) {
+                  <div class="row">
+                    <mat-form-field appearance="outline" class="grow">
+                      <mat-label>Excluded libraries</mat-label>
+                      <mat-select
+                        multiple
+                        [ngModel]="source.excludedLibraryIds ?? []"
+                        (ngModelChange)="source.excludedLibraryIds = $event; markSourceDirty(source)"
+                        placeholder="All libraries scanned"
+                      >
+                        @for (lib of libraryOptions(source); track lib.id) {
+                          <mat-option [value]="lib.id">{{ lib.name }}</mat-option>
+                        }
+                      </mat-select>
+                      <mat-icon matSuffix matTooltip="Selected libraries are skipped during scans. Click Load libraries to fetch the live list from this server.">filter_list_off</mat-icon>
+                    </mat-form-field>
+                    <button matButton (click)="loadLibraries(source)" [disabled]="source.loadingLibraries">
+                      <mat-icon>refresh</mat-icon>
+                      {{ source.loadingLibraries ? 'Loading…' : 'Load libraries' }}
+                    </button>
+                  </div>
+                }
                 <div class="row actions-row">
                   @if (source.testResult) {
                     <span [class.ok]="source.testOk" [class.fail]="!source.testOk" class="test-result">
@@ -394,6 +422,7 @@ interface EditableSource extends Partial<MediaSource> {
 })
 export class SettingsPage implements OnInit {
   private readonly api = inject(ApiService);
+  private readonly apiKey = inject(ApiKeyService);
   private readonly snack = inject(MatSnackBar);
   private readonly dryRunState = inject(DryRunStateService);
 
@@ -490,7 +519,8 @@ export class SettingsPage implements OnInit {
     return this.dirtySections().has(section);
   }
   private sourceFingerprint(s: EditableSource): string {
-    return JSON.stringify([s.name, s.type, s.baseUrl, s.token, s.enabled]);
+    const excluded = [...(s.excludedLibraryIds ?? [])].sort();
+    return JSON.stringify([s.name, s.type, s.baseUrl, s.token, s.enabled, excluded]);
   }
   markSourceDirty(source: EditableSource): void {
     const dirty = this.sourceFingerprint(source) !== source.pristine;
@@ -570,6 +600,35 @@ export class SettingsPage implements OnInit {
     source.testOk = ok;
     source.testResult = message;
     this.sources.update((list) => [...list]);
+  }
+
+  libraryOptions(source: EditableSource): { id: string; name: string }[] {
+    const known = new Map<string, string>();
+    for (const lib of source.libraries ?? []) {
+      known.set(lib.id, `${lib.name} (${lib.mediaType})`);
+    }
+    for (const id of source.excludedLibraryIds ?? []) {
+      if (!known.has(id)) known.set(id, `Library ${id}`);
+    }
+    return [...known.entries()].map(([id, name]) => ({ id, name }));
+  }
+
+  loadLibraries(source: EditableSource): void {
+    if (!source.id) return;
+    source.loadingLibraries = true;
+    this.sources.update((list) => [...list]);
+    this.api.libraries(source.id).subscribe({
+      next: (libs) => {
+        source.libraries = libs;
+        source.loadingLibraries = false;
+        this.sources.update((list) => [...list]);
+      },
+      error: (err) => {
+        source.loadingLibraries = false;
+        this.sources.update((list) => [...list]);
+        this.snack.open(`Could not load libraries: ${this.errMsg(err)}`, 'OK', { duration: 7000 });
+      },
+    });
   }
 
   deleteSource(source: EditableSource): void {
@@ -674,7 +733,9 @@ export class SettingsPage implements OnInit {
     const a = this.arrOf(kind);
     if (!a) return;
     this.api.saveArr(kind as 'radarr' | 'sonarr', a).subscribe({
-      next: () => {
+      next: (saved) => {
+        if (kind === 'radarr') this.radarr.set(saved);
+        else this.sonarr.set(saved);
         this.setPristine(kind);
         this.snack.open(`${kind} settings saved`, 'OK', { duration: 3000 });
       },
@@ -723,8 +784,13 @@ export class SettingsPage implements OnInit {
   saveSecurity(): void {
     const sec = this.security();
     if (!sec) return;
+    const entered = sec.apiKey;
     this.api.saveSecurity(sec).subscribe({
-      next: () => {
+      next: (saved) => {
+        if (entered !== SECRET_MASK) {
+          this.apiKey.setKey(entered || null);
+        }
+        this.security.set(saved);
         this.setPristine('security');
         this.snack.open('Security settings saved', 'OK', { duration: 3000 });
       },
