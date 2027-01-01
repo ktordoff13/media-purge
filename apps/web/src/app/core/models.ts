@@ -41,6 +41,15 @@ export interface Scan {
   finishedAt: string | null;
 }
 
+export interface MergedSourceSummary {
+  sourceId: number;
+  sourceName: string;
+  sourceType: string;
+  providerItemId: string;
+  playCount: number;
+  lastPlayedAt: string | null;
+}
+
 export interface MediaItem {
   id: number;
   sourceId: number;
@@ -61,6 +70,7 @@ export interface MediaItem {
   episodeCount: number | null;
   watchedEpisodeCount: number | null;
   thumbPath: string | null;
+  providerData?: { mergedSources?: MergedSourceSummary[] } | null;
 }
 
 export interface RecommendationReason {

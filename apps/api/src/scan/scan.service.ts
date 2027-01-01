@@ -23,6 +23,11 @@ import { ActivityService } from '../activity/activity.service';
 import { AiAdvisorService } from '../ai/ai-advisor.service';
 import { SettingsService } from '../settings/settings.service';
 import { gb } from '../rules/rule.interface';
+import {
+  mergeCrossSourceItems,
+  MergedSourceSummary,
+  ScannedRemoteItem,
+} from './cross-source-merge';
 
 @Injectable()
 export class ScanService implements OnModuleInit {
@@ -71,7 +76,10 @@ export class ScanService implements OnModuleInit {
   /** Kick off a scan in the background; returns the scan row immediately. */
   async start(): Promise<Scan> {
     if (this.running) throw new ConflictException('A scan is already running');
-    const enabledSources = await this.sources.findBy({ enabled: true });
+    const enabledSources = await this.sources.find({
+      where: { enabled: true },
+      order: { id: 'ASC' },
+    });
     if (enabledSources.length === 0) {
       throw new ConflictException('No enabled media sources configured');
     }
@@ -97,14 +105,13 @@ export class ScanService implements OnModuleInit {
 
   private async run(scan: Scan, enabledSources: MediaSource[]): Promise<void> {
     const startedAt = Date.now();
-    let itemCount = 0;
-    let totalSizeBytes = 0;
     this.logger.log(
       `Scan #${scan.id}: starting over ${enabledSources.length} source(s): ${enabledSources
         .map((s) => `${s.name} (${s.type})`)
         .join(', ')}`,
     );
 
+    const scanned: ScannedRemoteItem[] = [];
     for (const source of enabledSources) {
       const provider = this.registry.get(source.type);
       const libraries = (await provider.listLibraries(source)).filter(
@@ -115,17 +122,32 @@ export class ScanService implements OnModuleInit {
       );
       for (const library of libraries) {
         const remote = await provider.fetchItems(source, library);
-        const rows = remote.map((r) => this.toEntity(r, scan.id, source.id));
-        for (let i = 0; i < rows.length; i += 200) {
-          await this.items.save(rows.slice(i, i + 200));
-        }
-        itemCount += rows.length;
-        totalSizeBytes += rows.reduce((sum, r) => sum + Number(r.sizeBytes), 0);
+        for (const item of remote) scanned.push({ source, item });
         this.logger.log(
-          `Scan #${scan.id}: ${source.name}/${library.name} → ${rows.length} items`,
+          `Scan #${scan.id}: ${source.name}/${library.name} → ${remote.length} items`,
         );
       }
     }
+
+    const mappings = await this.settings.get('pathMappings');
+    const { items: merged, mergedCount } = mergeCrossSourceItems(scanned, (p) =>
+      this.settings.translatePath(p, mappings),
+    );
+    if (mergedCount > 0) {
+      this.logger.log(
+        `Scan #${scan.id}: combined ${mergedCount} item(s) seen across multiple sources`,
+      );
+    }
+
+    const rows = merged.map((m) => this.toEntity(m.item, scan.id, m.sourceId));
+    for (let i = 0; i < rows.length; i += 200) {
+      await this.items.save(rows.slice(i, i + 200));
+    }
+    const itemCount = rows.length;
+    const totalSizeBytes = rows.reduce(
+      (sum, r) => sum + Number(r.sizeBytes),
+      0,
+    );
 
     await this.resolveDowngrades(scan);
     const { count, bytes } = await this.generateRecommendations(scan);
@@ -268,37 +290,63 @@ export class ScanService implements OnModuleInit {
     scanId: number,
     old: MediaItem,
   ): Promise<MediaItem | null> {
-    for (const [kind, value] of Object.entries(old.externalIds ?? {})) {
-      if (!value) continue;
-      const found = await this.items
-        .createQueryBuilder('i')
-        .where('i.scanId = :scanId', { scanId })
-        .andWhere('i.sourceId = :sourceId', { sourceId: old.sourceId })
-        .andWhere('i.type = :type', { type: old.type })
-        .andWhere('i.externalIds LIKE :pattern', {
-          pattern: `%"${kind}":"${value}"%`,
-        })
-        .getOne();
-      if (found) return found;
+    for (const sameSourceOnly of [true, false]) {
+      for (const [kind, value] of Object.entries(old.externalIds ?? {})) {
+        if (!value) continue;
+        const qb = this.items
+          .createQueryBuilder('i')
+          .where('i.scanId = :scanId', { scanId })
+          .andWhere('i.type = :type', { type: old.type })
+          .andWhere('i.externalIds LIKE :pattern', {
+            pattern: `%"${kind}":"${value}"%`,
+          });
+        if (sameSourceOnly) {
+          qb.andWhere('i.sourceId = :sourceId', { sourceId: old.sourceId });
+        }
+        const found = await qb.getOne();
+        if (found) return found;
+      }
     }
     return null;
   }
 
   /**
    * Identity keys for the settled/protected checks: the provider's item id
-   * plus every external id, so a decision survives the media server
-   * re-creating the item (e.g. Plex after a downgrade's file swap).
+   * plus every external id (for this source and any merged cross-source
+   * identities), so a decision survives the media server re-creating the item
+   * or adding a second media server against the same library.
    */
   private itemKeys(item: {
     sourceId: number;
     providerItemId: string;
     externalIds: MediaItem['externalIds'] | null;
+    providerData?: Record<string, unknown> | null;
   }): string[] {
-    const keys = [`${item.sourceId}:${item.providerItemId}`];
-    for (const [kind, value] of Object.entries(item.externalIds ?? {})) {
-      if (value) keys.push(`${item.sourceId}:${kind}:${value}`);
+    const keys = new Set<string>([`${item.sourceId}:${item.providerItemId}`]);
+    const sourceIds = new Set<number>([item.sourceId]);
+
+    const merged = item.providerData?.mergedSources as
+      MergedSourceSummary[] | undefined;
+    if (Array.isArray(merged)) {
+      for (const m of merged) {
+        keys.add(`${m.sourceId}:${m.providerItemId}`);
+        sourceIds.add(m.sourceId);
+      }
     }
-    return keys;
+
+    for (const [kind, value] of Object.entries(item.externalIds ?? {}) as [
+      keyof MediaItem['externalIds'],
+      string | undefined,
+    ][]) {
+      if (!value) continue;
+      for (const sid of sourceIds) keys.add(`${sid}:${kind}:${value}`);
+      // IMDB and TVDB ids are globally unique across media types, so a
+      // protection/dismissal survives even if the original source is removed.
+      if (kind === 'imdb' || kind === 'tvdb') {
+        keys.add(`ext:${kind}:${value.toLowerCase()}`);
+      }
+    }
+    return [...keys];
   }
 
   private async generateRecommendations(

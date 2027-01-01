@@ -10,6 +10,38 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+
+- **Cross-source watch-state aggregation & deduplication (Plex + Jellyfin).**
+  When multiple media sources are enabled against the same media share (e.g.,
+  both Plex and Jellyfin), scans now automatically match and merge identical
+  items across servers (matching first by overlapping translated file paths so
+  separate 4K/1080p libraries stay distinct, then by external IDs — TMDB, TVDB,
+  IMDB):
+  - **Play counts** are summed across servers and **last played** takes the
+    most recent play on either server — watching something on Jellyfin prevents
+    Plex from flagging it as never watched.
+  - **Watched episodes** take the highest count, **series status**
+    (`ended`/`continuing`) is filled in from whichever server reports it,
+    **`addedAt`** keeps the earliest date so adding a second server later
+    preserves true library age, and **labels/tags** are unioned so a `keep`
+    label on either server protects the item.
+  - **Library totals and recommendations** are deduplicated so shared files are
+    counted and suggested once instead of once per server.
+  - **Protected items, settled decisions, and pending downgrades** carry across
+    merged source identities.
+- **Per-server play breakdown in Recommendations.** Expanding a recommendation
+  that was combined from multiple servers now shows the per-source play count
+  breakdown (e.g., `Combined: Plex (0) + Jellyfin (2)`).
+
+### Notes for existing installs
+
+- Single-source installs see zero behavior change — merging is a pass-through
+  when only one source is enabled.
+- Fully additive (uses the existing `providerData` column; no schema changes).
+
 ## [0.4.0] - 2027-01-01
 
 ### Added

@@ -37,6 +37,20 @@ shows), so "never watched" means never watched by *anyone*. One caveat: that log
 plays since the Plex server existed (or since history was last cleared); if the endpoint is
 unreachable the scan falls back to the token owner's stats and says so in the API log.
 
+### Running Plex and Jellyfin together
+
+When more than one media source is enabled (for example, both Plex and Jellyfin pointed at the
+same media share), scans automatically merge matching items across sources (matching by translated
+file path first, then by external IDs — TMDB, TVDB, IMDB):
+
+- **Play counts** are summed across servers and **last played** takes the most recent play on
+  either server — watching something on Jellyfin prevents Plex from flagging it as unwatched.
+- **Watched episodes** take the highest count, **series status** (`ended`/`continuing`) is filled
+  in from whichever server reports it, and **labels/tags** are unioned so a `keep` label on either
+  server protects the item.
+- **Library totals and recommendations** are deduplicated so the same file on disk is counted and
+  suggested once.
+
 ## Scoring intuition
 
 Points ≈ how confident the rule is on its own. One strong signal ("never watched for a year",

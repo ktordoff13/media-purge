@@ -278,6 +278,16 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                     @if (rec.mediaItem.addedAt) {
                       <div>Added: {{ rec.mediaItem.addedAt | date: 'mediumDate' }}</div>
                     }
+                    @if (rec.mediaItem.providerData?.mergedSources; as sources) {
+                      @if (sources.length > 1) {
+                        <div class="merged-sources" matTooltip="Watch stats combined across all matching media servers">
+                          Combined:
+                          @for (src of sources; track src.sourceId; let last = $last) {
+                            {{ src.sourceName }} ({{ src.playCount }}){{ last ? '' : ' + ' }}
+                          }
+                        </div>
+                      }
+                    }
                   </div>
                 </div>
               </div>

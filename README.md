@@ -17,8 +17,10 @@ deleted, *when*, and *why*. (There is an optional, purely-for-fun **local** AI a
 
 - **Plex and Jellyfin, first-class.** Neutral provider layer — a `media_source` per server, scan
   as many as you like, and exclude specific libraries (e.g. Home Videos or Kids) per source. Both
-  aggregate play stats across **all** server users: Jellyfin via its per-user API, Plex via the
-  server-wide play history log (the same data Plex Dash shows).
+  aggregate play stats across **all** server users — and when you connect multiple servers against
+  the same media share (e.g. Plex + Jellyfin), scans automatically combine watch stats (total plays,
+  most recent play, watched episodes, `keep` tags, and series status) and deduplicate items so
+  storage and recommendations are never double-counted.
 - **8 tunable built-in rules + a custom rule builder** — compose your own conditions (field/operator/value, ALL/ANY, points) over the scan data with live preview, feeding the same scoring system — items are ranked by how strong the case is
   and how much space they free. Rules that need data your server can't provide disable themselves.
 - **Safety first.** Ships with **dry-run ON** (guards approvals, downgrades, recycle-bin purges,
@@ -49,7 +51,7 @@ web UI, one port, three bind mounts) that runs the same on any Docker host: unra
 TrueNAS, or a plain Linux box.
 
 Prebuilt images are published to GHCR: `:latest` tracks `main`, and each release is also
-tagged (`:0.4`, `:0.4.0` — see [CHANGELOG.md](CHANGELOG.md)). Since this app deletes files,
+tagged (`:0.5`, `:0.5.0` — see [CHANGELOG.md](CHANGELOG.md)). Since this app deletes files,
 consider pinning a version tag so upgrades are opt-in:
 
 ```bash
