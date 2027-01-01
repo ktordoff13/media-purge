@@ -41,70 +41,87 @@ const TYPE_ICONS: Record<string, string> = {
       <div class="header-row">
         <div>
           <h1 class="page-title">Activity log</h1>
-          <p class="page-subtitle">The permanent record: what was deleted, when, and why.</p>
+          <p class="page-subtitle">The permanent audit trail: what was deleted, when, and why.</p>
         </div>
-        <button matButton (click)="exportCsv()" [disabled]="exporting()">
+        <button matButton="outlined" (click)="exportCsv()" [disabled]="exporting()">
           <mat-icon>download</mat-icon> {{ exporting() ? 'Exporting…' : 'Export CSV' }}
         </button>
       </div>
 
-      <mat-form-field appearance="outline" class="type-filter">
-        <mat-label>Filter by type</mat-label>
-        <mat-select [(ngModel)]="type" (selectionChange)="load()">
-          <mat-option [value]="''">All activity</mat-option>
-          @for (t of types; track t) {
-            <mat-option [value]="t">{{ t }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
+      <div class="filter-bar">
+        <mat-form-field appearance="outline" class="type-filter">
+          <mat-label>Filter by event type</mat-label>
+          <mat-select [(ngModel)]="type" (selectionChange)="load()">
+            <mat-option [value]="''">All activity</mat-option>
+            @for (t of types; track t) {
+              <mat-option [value]="t">{{ t }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <span class="spacer"></span>
+        <span class="mp-pill">{{ items().length }} events</span>
+      </div>
 
       @if (!items().length) {
-        <div class="empty">
+        <div class="mp-empty">
           <mat-icon>history</mat-icon>
-          <p>No activity yet.</p>
+          <p>No activity recorded yet.</p>
         </div>
-      }
-
-      <div class="timeline">
-        @for (entry of items(); track entry.id) {
-          <div class="event">
-            <mat-icon class="event-icon" [class.dry]="entry.dryRun" [class.destructive]="entry.type === 'bin.purged'">
-              {{ icon(entry.type) }}
-            </mat-icon>
-            <div class="event-body">
-              <div class="event-message">
-                @if (entry.dryRun) {
-                  <span class="dry-tag">DRY RUN</span>
-                }
-                {{ entry.message }}
+      } @else {
+        <div class="timeline surface-card">
+          @for (entry of items(); track entry.id) {
+            <div class="event">
+              <div
+                class="event-badge"
+                [class.dry]="entry.dryRun"
+                [class.destructive]="entry.type === 'bin.purged' || entry.type === 'scan.failed'"
+                [class.good]="entry.type === 'downgrade.completed' || entry.type === 'bin.restored' || entry.type === 'item.protected'"
+              >
+                <mat-icon>{{ icon(entry.type) }}</mat-icon>
               </div>
-              <div class="muted event-meta">
-                {{ entry.createdAt | date: 'medium' }} · {{ entry.type }}
-                @if (entry.bytesFreed > 0) {
-                  · freed {{ entry.bytesFreed | bytes }}
-                }
+              <div class="event-body">
+                <div class="event-message">
+                  @if (entry.dryRun) {
+                    <span class="mp-pill accent dry-pill">DRY RUN</span>
+                  }
+                  <span>{{ entry.message }}</span>
+                </div>
+                <div class="event-meta muted">
+                  <span>{{ entry.createdAt | date: 'medium' }}</span>
+                  <span class="type-code">{{ entry.type }}</span>
+                  @if (entry.bytesFreed > 0) {
+                    <span class="mp-pill good">freed {{ entry.bytesFreed | bytes }}</span>
+                  }
+                </div>
               </div>
             </div>
-          </div>
-        }
-      </div>
+          }
+        </div>
+      }
     </div>
   `,
   styles: `
     .header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .filter-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
     .type-filter { width: 280px; max-width: 100%; }
-    .timeline { display: flex; flex-direction: column; }
-    .event { display: flex; gap: 14px; padding: 10px 4px; border-bottom: 1px solid var(--mat-sys-outline-variant); }
-    .event-icon { color: var(--mat-sys-on-surface-variant); margin-top: 2px; }
-    .event-icon.destructive { color: var(--mat-sys-error); }
-    .event-icon.dry { color: var(--mat-sys-tertiary); }
-    .event-message { font: var(--mat-sys-body-large); }
-    .event-meta { font: var(--mat-sys-body-small); margin-top: 2px; }
-    .dry-tag { font: var(--mat-sys-label-small); background: color-mix(in srgb, var(--mat-sys-tertiary) 25%, transparent);
-      color: var(--mat-sys-tertiary); border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
-    .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 64px 0;
-      color: var(--mat-sys-on-surface-variant);
-      mat-icon { font-size: 44px; width: 44px; height: 44px; } }
+    .timeline { overflow: hidden; }
+    .event { display: flex; gap: 14px; padding: 13px 18px; border-bottom: 1px solid var(--mp-border);
+      transition: background 120ms ease;
+      &:last-child { border-bottom: none; }
+      &:hover { background: var(--mp-surface-subtle); } }
+    .event-badge { width: 34px; height: 34px; border-radius: 10px; flex: none;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--mp-surface-raised); color: var(--mp-text-muted);
+      mat-icon { font-size: 18px; width: 18px; height: 18px; }
+      &.destructive { background: var(--mp-danger-soft); color: var(--mp-danger); }
+      &.good { background: var(--mp-good-soft); color: var(--mp-good); }
+      &.dry { background: var(--mp-accent-soft); color: var(--mp-accent); } }
+    .event-body { flex: 1; min-width: 0; }
+    .event-message { font-size: 0.9rem; line-height: 1.45; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .dry-pill { font-size: 0.65rem; }
+    .event-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.78rem; margin-top: 4px; }
+    .type-code { font-family: var(--mp-font-mono); font-size: 0.72rem; padding: 1px 6px; border-radius: 5px;
+      background: var(--mp-surface-raised); color: var(--mp-text-muted); }
   `,
 })
 export class ActivityPage implements OnInit {

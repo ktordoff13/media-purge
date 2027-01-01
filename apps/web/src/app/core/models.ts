@@ -162,6 +162,8 @@ export interface PurgeQueueState {
   dryRun: number;
   approved?: number;
   downgraded?: number;
+  canceling?: boolean;
+  canceled?: number;
   current:
     | {
         recommendationId: number;

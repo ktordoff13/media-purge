@@ -387,37 +387,40 @@ interface EditableSource extends Partial<MediaSource> {
     </div>
   `,
   styles: `
-    .tab-body { padding: 20px 4px; display: flex; flex-direction: column; gap: 14px; }
-    .card { border-radius: 14px; background: var(--mat-sys-surface-container); padding: 16px 20px;
-      display: flex; flex-direction: column; gap: 14px; }
+    .tab-body { padding: 20px 2px; display: flex; flex-direction: column; gap: 14px; }
+    .card { border-radius: 16px; background: var(--mp-surface); border: 1px solid var(--mp-border);
+      box-shadow: var(--mp-shadow-sm); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
     .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
     .grow { flex: 1; min-width: 220px; }
-    .danger { color: var(--mat-sys-error); }
-    .test-result { font: var(--mat-sys-body-medium); }
-    .unsaved-hint { display: inline-flex; align-items: center; gap: 5px; font: var(--mat-sys-label-large);
-      color: var(--mat-sys-error); animation: unsaved-in 160ms ease-out;
-      mat-icon { font-size: 18px; width: 18px; height: 18px; } }
+    .danger { color: var(--mp-danger); }
+    .test-result { font-size: 0.86rem; font-weight: 500; }
+    .unsaved-hint { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600;
+      padding: 3px 10px; border-radius: 999px; background: var(--mp-warn-soft); border: 1px solid var(--mp-warn-border);
+      color: var(--mp-warn); animation: unsaved-in 160ms ease-out;
+      mat-icon { font-size: 15px; width: 15px; height: 15px; } }
     button.attention { animation: attention-pulse 1.6s ease-in-out infinite;
-      outline: 2px solid var(--mat-sys-primary); outline-offset: 2px; }
+      outline: 2px solid var(--mp-accent); outline-offset: 2px; }
     @keyframes attention-pulse {
-      0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--mat-sys-primary) 45%, transparent); }
-      50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--mat-sys-primary) 0%, transparent); }
+      0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--mp-accent) 45%, transparent); }
+      50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--mp-accent) 0%, transparent); }
     }
     @keyframes unsaved-in { from { opacity: 0; transform: translateX(4px); } to { opacity: 1; transform: none; } }
-    .test-result.ok { color: var(--mat-sys-tertiary); }
-    .test-result.fail { color: var(--mat-sys-error); }
+    .test-result.ok { color: var(--mp-good); }
+    .test-result.fail { color: var(--mp-danger); }
     .dry-run-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .dry-run-row.armed .dry-run-title { color: var(--mat-sys-error); }
-    .dry-run-title { display: flex; align-items: center; gap: 8px; font: var(--mat-sys-title-medium); margin-bottom: 4px; }
-    .explain { max-width: 760px; line-height: 1.5; }
-    .explain code { background: var(--mat-sys-surface-container-high); padding: 1px 6px; border-radius: 4px; }
-    .arrow { color: var(--mat-sys-on-surface-variant); }
-    .arr-name { font: var(--mat-sys-title-medium); width: 90px; }
-    .ai-hint { max-width: 720px; margin: 0; }
-    .appdata-source { width: 220px; font: var(--mat-sys-body-large); }
-    .section { font: var(--mat-sys-title-medium); margin: 16px 0 4px; }
-    .protected-row { border-bottom: 1px solid var(--mat-sys-outline-variant); padding: 4px 0; }
-    .shield { color: var(--mat-sys-tertiary); }
+    .dry-run-row.armed .dry-run-title { color: var(--mp-danger); }
+    .dry-run-title { display: flex; align-items: center; gap: 8px; font-family: var(--mp-font-display);
+      font-size: 1rem; font-weight: 700; margin-bottom: 4px; color: var(--mp-good); }
+    .explain { max-width: 760px; line-height: 1.55; font-size: 0.88rem; }
+    .explain code { font-family: var(--mp-font-mono); font-size: 0.8rem; background: var(--mp-surface-raised);
+      border: 1px solid var(--mp-border); padding: 1px 6px; border-radius: 6px; }
+    .arrow { color: var(--mp-text-faint); }
+    .arr-name { font-family: var(--mp-font-display); font-size: 1rem; font-weight: 700; width: 90px; }
+    .ai-hint { max-width: 720px; margin: 0; font-size: 0.86rem; line-height: 1.5; }
+    .appdata-source { width: 220px; font-weight: 600; font-size: 0.9rem; }
+    .section { font-family: var(--mp-font-display); font-size: 1.05rem; font-weight: 700; margin: 16px 0 4px; }
+    .protected-row { border-bottom: 1px solid var(--mp-border); padding: 8px 4px; }
+    .shield { color: var(--mp-good); }
   `,
 })
 export class SettingsPage implements OnInit {

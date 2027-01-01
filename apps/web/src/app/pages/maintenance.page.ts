@@ -23,7 +23,7 @@ import { MaintenanceOperation, MediaSource } from '../core/models';
       </p>
 
       @if (!sources().length) {
-        <div class="empty">
+        <div class="mp-empty">
           <mat-icon>dns</mat-icon>
           <p>No media sources configured yet — add one in Settings.</p>
         </div>
@@ -39,17 +39,21 @@ import { MaintenanceOperation, MediaSource } from '../core/models';
 
         <div class="ops-grid">
           @for (op of ops(); track op.key) {
-            <div class="op-card" [class.unavailable]="!op.available">
+            <div class="op-card surface-card" [class.unavailable]="!op.available">
               <div class="op-head">
-                <div class="op-name">
-                  {{ op.name }}
-                  @if (op.filesystem) {
-                    <mat-icon
-                      inline
-                      class="fs-icon"
-                      matTooltip="Deletes files from the mounted appdata dir — honors dry-run"
-                    >folder</mat-icon>
-                  }
+                <div>
+                  <div class="op-name">{{ op.name }}</div>
+                  <div class="op-badges">
+                    @if (op.filesystem) {
+                      <span class="mp-pill good" matTooltip="Deletes files from the mounted appdata dir — honors dry-run">
+                        <mat-icon>folder</mat-icon> Disk cache · dry-run aware
+                      </span>
+                    } @else {
+                      <span class="mp-pill">
+                        <mat-icon>cloud</mat-icon> Server API task
+                      </span>
+                    }
+                  </div>
                 </div>
                 <button
                   matButton="filled"
@@ -61,7 +65,9 @@ import { MaintenanceOperation, MediaSource } from '../core/models';
               </div>
               <p class="muted op-desc">{{ op.description }}</p>
               @if (!op.available && op.unavailableReason) {
-                <p class="op-warn">{{ op.unavailableReason }}</p>
+                <p class="op-warn">
+                  <mat-icon inline>info</mat-icon> {{ op.unavailableReason }}
+                </p>
               }
             </div>
           }
@@ -70,18 +76,18 @@ import { MaintenanceOperation, MediaSource } from '../core/models';
     </div>
   `,
   styles: `
-    .source-select { width: 320px; max-width: 100%; }
-    .ops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 16px; }
-    .op-card { border-radius: 14px; background: var(--mat-sys-surface-container); padding: 18px 20px; }
+    .source-select { width: 320px; max-width: 100%; margin-bottom: 16px; }
+    .ops-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+    .op-card { padding: 18px 20px; display: flex; flex-direction: column; transition: border-color 140ms ease;
+      &:hover { border-color: var(--mp-border-strong); } }
     .op-card.unavailable { opacity: 0.65; }
-    .op-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .op-name { font: var(--mat-sys-title-medium); display: flex; align-items: center; gap: 6px; }
-    .fs-icon { color: var(--mat-sys-tertiary); }
-    .op-desc { font: var(--mat-sys-body-medium); margin: 8px 0 0; }
-    .op-warn { font: var(--mat-sys-body-small); color: var(--mat-sys-error); margin: 8px 0 0; }
-    .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 64px 0;
-      color: var(--mat-sys-on-surface-variant);
-      mat-icon { font-size: 44px; width: 44px; height: 44px; } }
+    .op-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .op-name { font-family: var(--mp-font-display); font-size: 1rem; font-weight: 700; }
+    .op-badges { margin-top: 6px; }
+    .op-desc { font-size: 0.86rem; line-height: 1.5; margin: 12px 0 0; }
+    .op-warn { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--mp-warn);
+      margin: 10px 0 0; padding: 7px 10px; border-radius: 8px; background: var(--mp-warn-soft);
+      border: 1px solid var(--mp-warn-border); }
   `,
 })
 export class MaintenancePage implements OnInit {

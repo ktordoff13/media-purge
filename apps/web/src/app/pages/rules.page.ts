@@ -251,39 +251,40 @@ function blankRule(): CustomRule {
     </div>
   `,
   styles: `
-    .rules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; }
-    .rule-card, .custom-card { border-radius: 14px; background: var(--mat-sys-surface-container); padding: 18px 20px;
-      transition: opacity 0.2s; }
-    .rule-card.disabled, .custom-card.disabled { opacity: 0.55; }
+    .rules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+    .rule-card, .custom-card { border-radius: 16px; background: var(--mp-surface); border: 1px solid var(--mp-border);
+      box-shadow: var(--mp-shadow-sm); padding: 18px 20px; transition: opacity 0.2s, border-color 140ms ease;
+      &:hover { border-color: var(--mp-border-strong); } }
+    .rule-card.disabled, .custom-card.disabled { opacity: 0.52; }
     .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .rule-name { font: var(--mat-sys-title-medium); }
-    .rule-desc { font: var(--mat-sys-body-medium); margin: 8px 0 4px; }
-    .rule-req { display: flex; align-items: center; gap: 4px; font: var(--mat-sys-label-small);
-      color: var(--mat-sys-tertiary); margin-bottom: 4px; }
-    .param-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    .rule-name { font-family: var(--mp-font-display); font-size: 1rem; font-weight: 700; }
+    .rule-desc { font-size: 0.86rem; line-height: 1.5; margin: 8px 0 6px; }
+    .rule-req { display: inline-flex; align-items: center; gap: 5px; font-size: 0.74rem; font-weight: 600;
+      color: var(--mp-good); margin-bottom: 4px; }
+    .param-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
     .param-field { width: 150px; }
 
     .custom-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
-      margin: 40px 0 12px; }
-    .section-title { font: var(--mat-sys-title-large); margin: 0; }
-    .section-sub { margin: 4px 0 0; max-width: 640px; }
+      margin: 38px 0 14px; flex-wrap: wrap; }
+    .section-title { font-family: var(--mp-font-display); font-size: 1.25rem; font-weight: 700; margin: 0; }
+    .section-sub { font-size: 0.88rem; margin: 4px 0 0; max-width: 640px; }
     .custom-card { margin-bottom: 12px; }
-    .custom-card.editor { border: 1px solid var(--mat-sys-primary); }
-    .custom-summary { font: var(--mat-sys-body-small); margin-top: 2px; }
+    .custom-card.editor { border-color: var(--mp-accent-border); box-shadow: var(--mp-shadow-md); }
+    .custom-summary { font-size: 0.8rem; margin-top: 3px; }
     .custom-actions { display: flex; align-items: center; gap: 4px; }
-    .cond-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-    .cond-chip { font: var(--mat-sys-label-medium); border: 1px solid var(--mat-sys-outline-variant);
-      border-radius: 999px; padding: 3px 10px; color: var(--mat-sys-on-surface-variant); }
-    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+    .cond-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .cond-chip { font-family: var(--mp-font-mono); font-size: 0.74rem; border: 1px solid var(--mp-border);
+      background: var(--mp-surface-raised); border-radius: 8px; padding: 3px 9px; color: var(--mp-text); }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
     .grow { flex: 1; min-width: 180px; }
     .w140 { width: 150px; }
-    .danger { color: var(--mat-sys-error); }
-    .preview-box { margin-top: 14px; border-radius: 10px; padding: 14px 16px;
-      background: var(--mat-sys-surface-container-low); border: 1px dashed var(--mat-sys-outline-variant); }
-    .preview-headline { font: var(--mat-sys-body-large); margin-bottom: 10px; }
+    .danger { color: var(--mp-danger); }
+    .preview-box { margin-top: 14px; border-radius: 12px; padding: 14px 16px;
+      background: var(--mp-surface-subtle); border: 1px dashed var(--mp-border-strong); }
+    .preview-headline { font-size: 0.94rem; margin-bottom: 10px; }
     .preview-item { margin-bottom: 8px; }
-    .preview-title { font: var(--mat-sys-body-medium); }
-    .preview-reason { font: var(--mat-sys-body-small); }
+    .preview-title { font-weight: 600; font-size: 0.88rem; }
+    .preview-reason { font-size: 0.8rem; }
   `,
 })
 export class RulesPage implements OnInit {

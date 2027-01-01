@@ -4,7 +4,6 @@ import { ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
-import { MatChipsModule } from '@angular/material/chips';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -24,7 +23,6 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
     FormsModule,
     MatButtonModule,
     MatCheckboxModule,
-    MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -38,80 +36,95 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
   ],
   template: `
     <div class="page">
-      <h1 class="page-title">Recommendations</h1>
-      <p class="page-subtitle">
-        Every suggestion is explained by the rules that matched it. Approving moves files to the
-        recycle bin — nothing is permanently deleted until the retention window lapses.
-      </p>
-
-      <div class="filter-row">
-        <mat-form-field appearance="outline" class="dense">
-          <mat-label>Status</mat-label>
-          <mat-select [(ngModel)]="status" (selectionChange)="load()">
-            <mat-option value="open">Open</mat-option>
-            <mat-option value="approved">Approved</mat-option>
-            <mat-option value="dismissed">Dismissed</mat-option>
-            <mat-option value="restored">Restored</mat-option>
-            <mat-option value="purged">Purged</mat-option>
-            <mat-option value="downgrading">Downgrading</mat-option>
-            <mat-option value="downgraded">Downgraded</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="dense">
-          <mat-label>Sort by</mat-label>
-          <mat-select [(ngModel)]="sort" (selectionChange)="load()">
-            <mat-option value="score">Strongest case</mat-option>
-            <mat-option value="size">Biggest win</mat-option>
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="dense">
-          <mat-label>Library</mat-label>
-          <mat-select [(ngModel)]="library" (selectionChange)="load()">
-            <mat-option [value]="''">All</mat-option>
-            @for (lib of libraries(); track lib) {
-              <mat-option [value]="lib">{{ lib }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field appearance="outline" class="search-field">
-          <mat-label>Search title</mat-label>
-          <input matInput [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Filter by title…" />
-          @if (search()) {
-            <button matIconButton matSuffix aria-label="Clear search" (click)="search.set('')">
-              <mat-icon>close</mat-icon>
-            </button>
-          }
-        </mat-form-field>
-        <div class="spacer"></div>
-        <div class="total muted">
-          {{ filteredRecs().length }} items · {{ totalBytes() | bytes }} total
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Recommendations</h1>
+          <p class="page-subtitle">
+            Every suggestion is explained by the rules that matched it. Approving moves files to the
+            recycle bin — nothing is permanently deleted until the retention window lapses.
+          </p>
         </div>
         @if (status === 'open' && aiEnabled()) {
-          <button matButton (click)="askAi()" matTooltip="Ask your local AI to flag items you might regret deleting — just for fun, never changes scores">
+          <button
+            matButton="outlined"
+            (click)="askAi()"
+            matTooltip="Ask your local AI to flag items you might regret deleting — display only, never changes scores"
+          >
             <mat-icon>psychology</mat-icon> AI regret check
           </button>
         }
       </div>
 
-      @if (status === 'open' && filteredRecs().length) {
-        <div class="select-all-row">
-          <mat-checkbox
-            [checked]="allVisibleSelected()"
-            [indeterminate]="someVisibleSelected()"
-            (change)="toggleAllVisible($event.checked)"
-          >
-            Select all visible ({{ filteredRecs().length }})
-          </mat-checkbox>
+      <div class="toolbar-card surface-card">
+        <div class="filter-row">
+          <mat-form-field appearance="outline" class="dense">
+            <mat-label>Status</mat-label>
+            <mat-select [(ngModel)]="status" (selectionChange)="load()">
+              <mat-option value="open">Open</mat-option>
+              <mat-option value="approved">Approved</mat-option>
+              <mat-option value="dismissed">Dismissed</mat-option>
+              <mat-option value="restored">Restored</mat-option>
+              <mat-option value="purged">Purged</mat-option>
+              <mat-option value="downgrading">Downgrading</mat-option>
+              <mat-option value="downgraded">Downgraded</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="dense">
+            <mat-label>Sort by</mat-label>
+            <mat-select [(ngModel)]="sort" (selectionChange)="load()">
+              <mat-option value="score">Strongest case</mat-option>
+              <mat-option value="size">Biggest win</mat-option>
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="dense">
+            <mat-label>Library</mat-label>
+            <mat-select [(ngModel)]="library" (selectionChange)="load()">
+              <mat-option [value]="''">All libraries</mat-option>
+              @for (lib of libraries(); track lib) {
+                <mat-option [value]="lib">{{ lib }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="search-field">
+            <mat-label>Search title</mat-label>
+            <mat-icon matPrefix class="search-icon">search</mat-icon>
+            <input matInput [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Filter by title…" />
+            @if (search()) {
+              <button matIconButton matSuffix aria-label="Clear search" (click)="search.set('')">
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </mat-form-field>
         </div>
-      }
+
+        <div class="toolbar-foot">
+          @if (status === 'open' && filteredRecs().length) {
+            <mat-checkbox
+              [checked]="allVisibleSelected()"
+              [indeterminate]="someVisibleSelected()"
+              (change)="toggleAllVisible($event.checked)"
+            >
+              Select all visible ({{ filteredRecs().length }})
+            </mat-checkbox>
+          }
+          <span class="spacer"></span>
+          <div class="summary-pills">
+            <span class="mp-pill">{{ filteredRecs().length }} items</span>
+            <span class="mp-pill accent">{{ totalBytes() | bytes }} total</span>
+          </div>
+        </div>
+      </div>
 
       @if (selected().size && status === 'open') {
         <div class="bulk-bar">
-          <span>{{ selected().size }} selected · {{ selectedBytes() | bytes }}</span>
+          <div class="bulk-info">
+            <mat-icon>checklist</mat-icon>
+            <span><b>{{ selected().size }}</b> selected · <b>{{ selectedBytes() | bytes }}</b></span>
+          </div>
           <span class="spacer"></span>
           <button matButton (click)="bulk('protect')" [disabled]="bulkActing() !== null">
             @if (bulkActing() === 'protect') {
-              <mat-progress-spinner mode="indeterminate" diameter="18" />
+              <mat-progress-spinner mode="indeterminate" diameter="16" />
             } @else {
               <mat-icon>shield</mat-icon>
             }
@@ -119,7 +132,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
           </button>
           <button matButton (click)="bulk('dismiss')" [disabled]="bulkActing() !== null">
             @if (bulkActing() === 'dismiss') {
-              <mat-progress-spinner mode="indeterminate" diameter="18" />
+              <mat-progress-spinner mode="indeterminate" diameter="16" />
             } @else {
               <mat-icon>close</mat-icon>
             }
@@ -127,8 +140,8 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
           </button>
           @if (selectedDowngradeIds().length) {
             <button
-              matButton
-              class="downgrade"
+              matButton="outlined"
+              class="downgrade-btn"
               (click)="bulkDowngrade()"
               [disabled]="bulkActing() !== null || purge.active()"
               [matTooltip]="'Queue downgrade for ' + selectedDowngradeIds().length + ' eligible item(s)'"
@@ -137,7 +150,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
               Downgrade ({{ selectedDowngradeIds().length }})
             </button>
           }
-          <button matButton="filled" (click)="bulk('approve')" [disabled]="bulkActing() !== null || purge.active()">
+          <button matButton="filled" class="approve-btn" (click)="bulk('approve')" [disabled]="bulkActing() !== null || purge.active()">
             <mat-icon>delete_sweep</mat-icon>
             Approve deletion
           </button>
@@ -145,15 +158,15 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
       }
 
       @if (loading()) {
-        <mat-progress-bar mode="indeterminate" />
+        <mat-progress-bar mode="indeterminate" class="load-bar" />
       } @else if (!filteredRecs().length) {
-        <div class="empty">
+        <div class="mp-empty">
           <mat-icon>task_alt</mat-icon>
           <p>
             @if (recs().length && search()) {
               No items match "{{ search() }}".
             } @else {
-              Nothing here. Run a scan from the dashboard, or relax your rules.
+              Nothing here. Run a scan from the dashboard, or adjust your rules.
             }
           </p>
         </div>
@@ -161,7 +174,7 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
 
       <div class="rec-list">
         @for (rec of filteredRecs(); track rec.id) {
-          <div class="rec-card" [class.expanded]="expanded() === rec.id">
+          <div class="rec-card surface-card" [class.expanded]="expanded() === rec.id" [class.selected]="selected().has(rec.id)">
             <div class="rec-main">
               @if (status === 'open') {
                 <mat-checkbox
@@ -170,46 +183,61 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                   class="rec-check"
                 />
               }
-              <img
-                class="poster"
-                [src]="api.posterUrl(rec.mediaItem.id)"
-                loading="lazy"
-                alt=""
-                (error)="hidePoster($event)"
-              />
+
+              <div class="poster-wrap">
+                <mat-icon class="poster-fallback">{{ rec.mediaItem.type === 'show' ? 'tv' : 'movie' }}</mat-icon>
+                <img
+                  class="poster"
+                  [src]="api.posterUrl(rec.mediaItem.id)"
+                  loading="lazy"
+                  alt=""
+                  (error)="hidePoster($event)"
+                />
+              </div>
+
               <div class="rec-body" (click)="expand(rec.id)">
                 <div class="rec-title-row">
                   <span class="rec-title">{{ rec.mediaItem.title }}</span>
                   @if (rec.mediaItem.year) {
-                    <span class="muted">({{ rec.mediaItem.year }})</span>
+                    <span class="rec-year">{{ rec.mediaItem.year }}</span>
                   }
-                  <span class="type-chip">{{ rec.mediaItem.type }}</span>
+                  <span class="mp-pill">{{ rec.mediaItem.type }}</span>
                   @if (rec.mediaItem.resolution) {
-                    <span class="type-chip">{{ rec.mediaItem.resolution }}</span>
+                    <span class="mp-pill accent">{{ rec.mediaItem.resolution }}</span>
                   }
                 </div>
                 <div class="rec-meta muted">
-                  {{ rec.mediaItem.libraryName }} ·
-                  {{ rec.mediaItem.playCount }} plays ·
-                  last played {{ rec.mediaItem.lastPlayedAt | timeAgo }} ·
-                  added {{ rec.mediaItem.addedAt | timeAgo }}
+                  <span>{{ rec.mediaItem.libraryName }}</span>
+                  <span>·</span>
+                  <span>{{ rec.mediaItem.playCount }} play{{ rec.mediaItem.playCount === 1 ? '' : 's' }}</span>
+                  <span>·</span>
+                  <span>last played {{ rec.mediaItem.lastPlayedAt | timeAgo }}</span>
+                  <span>·</span>
+                  <span>added {{ rec.mediaItem.addedAt | timeAgo }}</span>
                 </div>
                 @if (rec.aiNote) {
                   <div class="ai-note" matTooltip="A local AI's opinion — display only, never affects scoring">
-                    <mat-icon inline>psychology</mat-icon> {{ rec.aiNote }}
+                    <mat-icon inline>psychology</mat-icon>
+                    <span>{{ rec.aiNote }}</span>
                   </div>
                 }
-                <mat-chip-set class="reason-chips">
+                <div class="reason-pills">
                   @for (reason of rec.reasons; track reason.ruleKey) {
-                    <mat-chip [matTooltip]="reason.reason" disableRipple>
-                      {{ reason.ruleName }} · {{ reason.points }}
-                    </mat-chip>
+                    <span class="reason-pill" [matTooltip]="reason.reason">
+                      {{ reason.ruleName }}
+                      <span class="reason-pts">+{{ reason.points }}</span>
+                    </span>
                   }
-                </mat-chip-set>
+                </div>
               </div>
+
               <div class="rec-side">
-                <div class="rec-size">{{ rec.sizeBytes | bytes }}</div>
-                <div class="rec-score muted" matTooltip="Aggregate rule score">score {{ rec.totalScore }}</div>
+                <div class="rec-metrics">
+                  <div class="rec-size">{{ rec.sizeBytes | bytes }}</div>
+                  <div class="score-badge" [class.high]="rec.totalScore >= 50" matTooltip="Aggregate rule score">
+                    {{ rec.totalScore }} pts
+                  </div>
+                </div>
                 @if (status === 'open') {
                   <div class="rec-actions">
                     <button matIconButton matTooltip="Protect — never suggest again" (click)="protect(rec)" [disabled]="acting().has(rec.id) || purge.pending().has(rec.id)">
@@ -250,11 +278,12 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                 }
               </div>
             </div>
+
             @if (expanded() === rec.id) {
               <div class="rec-detail">
                 <div class="detail-grid">
                   <div>
-                    <div class="detail-label">Why</div>
+                    <div class="detail-label">Matched rules</div>
                     @for (reason of rec.reasons; track reason.ruleKey) {
                       <div class="detail-reason">• {{ reason.reason }} <span class="muted">(+{{ reason.points }})</span></div>
                     }
@@ -265,26 +294,28 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
                       <div class="detail-path">{{ path }}</div>
                     }
                     @if (rec.mediaItem.filePaths.length > 8) {
-                      <div class="muted">…and {{ rec.mediaItem.filePaths.length - 8 }} more</div>
+                      <div class="muted detail-more">…and {{ rec.mediaItem.filePaths.length - 8 }} more</div>
                     }
                   </div>
                   <div>
-                    <div class="detail-label">Details</div>
-                    <div>Rating: {{ rec.mediaItem.ratingAudience ?? rec.mediaItem.ratingCritic ?? '—' }}</div>
+                    <div class="detail-label">Metadata</div>
+                    <div class="detail-kv">Rating: <b>{{ rec.mediaItem.ratingAudience ?? rec.mediaItem.ratingCritic ?? '—' }}</b></div>
                     @if (rec.mediaItem.type === 'show') {
-                      <div>Episodes: {{ rec.mediaItem.watchedEpisodeCount }}/{{ rec.mediaItem.episodeCount }} watched</div>
+                      <div class="detail-kv">Episodes: <b>{{ rec.mediaItem.watchedEpisodeCount }}/{{ rec.mediaItem.episodeCount }}</b> watched</div>
                     }
-                    <div>Versions: {{ rec.mediaItem.versionCount }}</div>
+                    <div class="detail-kv">Versions: <b>{{ rec.mediaItem.versionCount }}</b></div>
                     @if (rec.mediaItem.addedAt) {
-                      <div>Added: {{ rec.mediaItem.addedAt | date: 'mediumDate' }}</div>
+                      <div class="detail-kv">Added: <b>{{ rec.mediaItem.addedAt | date: 'mediumDate' }}</b></div>
                     }
                     @if (rec.mediaItem.providerData?.mergedSources; as sources) {
                       @if (sources.length > 1) {
-                        <div class="merged-sources" matTooltip="Watch stats combined across all matching media servers">
+                        <div class="detail-kv merged-sources" matTooltip="Watch stats combined across all matching media servers">
                           Combined:
-                          @for (src of sources; track src.sourceId; let last = $last) {
-                            {{ src.sourceName }} ({{ src.playCount }}){{ last ? '' : ' + ' }}
-                          }
+                          <b>
+                            @for (src of sources; track src.sourceId; let last = $last) {
+                              {{ src.sourceName }} ({{ src.playCount }}){{ last ? '' : ' + ' }}
+                            }
+                          </b>
                         </div>
                       }
                     }
@@ -298,50 +329,73 @@ import { BytesPipe, TimeAgoPipe } from '../core/pipes';
     </div>
   `,
   styles: `
-    .filter-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    .dense { width: 170px; }
-    .search-field { width: 220px; }
-    .select-all-row { margin: 4px 0 8px 16px; }
-    .total { font-variant-numeric: tabular-nums; }
-    .bulk-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; margin-bottom: 12px; flex-wrap: wrap;
-      border-radius: 12px; background: color-mix(in srgb, var(--mat-sys-primary) 15%, transparent); }
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .toolbar-card { padding: 14px 16px 10px; margin-bottom: 14px; }
+    .filter-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .dense { width: 165px; }
+    .search-field { flex: 1; min-width: 210px; }
+    .search-icon { color: var(--mp-text-faint); margin-right: 4px; font-size: 19px; width: 19px; height: 19px; }
+    .toolbar-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--mp-border); }
+    .summary-pills { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+    .bulk-bar { position: sticky; top: 10px; z-index: 5; display: flex; align-items: center; gap: 8px;
+      padding: 10px 16px; margin-bottom: 14px; flex-wrap: wrap; border-radius: 14px;
+      background: var(--mp-surface); border: 1px solid var(--mp-accent-border); box-shadow: var(--mp-shadow-md); }
+    .bulk-info { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: var(--mp-accent);
+      font-variant-numeric: tabular-nums; }
+    .downgrade-btn { color: var(--mp-good); border-color: var(--mp-good-border) !important; }
+    .load-bar { border-radius: 999px; margin-bottom: 14px; }
     button mat-progress-spinner { display: inline-block; vertical-align: middle;
       --mdc-circular-progress-active-indicator-color: currentColor; }
-    .bulk-bar button mat-progress-spinner { margin-right: 8px; }
+    .bulk-bar button mat-progress-spinner { margin-right: 6px; }
     .rec-list { display: flex; flex-direction: column; gap: 10px; }
-    .rec-card { border-radius: 14px; background: var(--mat-sys-surface-container); overflow: hidden; }
-    .rec-main { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+    .rec-card { overflow: hidden; transition: border-color 140ms ease, background 140ms ease;
+      &:hover { border-color: var(--mp-border-strong); }
+      &.selected { border-color: var(--mp-accent-border); background: color-mix(in srgb, var(--mp-accent) 4%, var(--mp-surface)); }
+      &.expanded { border-color: var(--mp-accent-border); } }
+    .rec-main { display: flex; align-items: center; gap: 14px; padding: 13px 16px; }
     .rec-check { flex: none; }
-    .poster { width: 46px; height: 68px; object-fit: cover; border-radius: 8px; background: var(--mat-sys-surface-container-high); flex: none; }
+    .poster-wrap { position: relative; width: 50px; height: 74px; border-radius: 9px; overflow: hidden;
+      background: var(--mp-surface-raised); border: 1px solid var(--mp-border); flex: none;
+      display: flex; align-items: center; justify-content: center; }
+    .poster-fallback { color: var(--mp-text-faint); opacity: 0.55; }
+    .poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .rec-body { flex: 1; min-width: 0; cursor: pointer; }
-    .rec-title-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-    .rec-title { font: var(--mat-sys-title-medium); }
-    .type-chip { font: var(--mat-sys-label-small); border: 1px solid var(--mat-sys-outline-variant);
-      padding: 1px 8px; border-radius: 999px; color: var(--mat-sys-on-surface-variant); text-transform: uppercase; }
-    .rec-meta { font: var(--mat-sys-body-small); margin: 2px 0 6px; }
-    .reason-chips { --mdc-chip-container-height: 24px; }
-    .ai-note { display: flex; align-items: center; gap: 6px; font: var(--mat-sys-body-small);
-      font-style: italic; color: var(--mat-sys-tertiary); margin: 2px 0 6px; }
-    .rec-side { text-align: right; flex: none; }
-    .rec-size { font: var(--mat-sys-title-medium); font-variant-numeric: tabular-nums; }
-    .rec-score { font: var(--mat-sys-body-small); }
-    .rec-actions { display: flex; gap: 0; margin-top: 4px; }
-    .approve { color: var(--mat-sys-error); }
-    .downgrade { color: var(--mat-sys-tertiary); }
-    .rec-detail { border-top: 1px solid var(--mat-sys-outline-variant); padding: 14px 20px; background: var(--mat-sys-surface-container-low); }
-    .detail-grid { display: grid; grid-template-columns: 1fr 1.4fr 0.8fr; gap: 20px; font: var(--mat-sys-body-medium); }
-    .detail-label { font: var(--mat-sys-label-medium); text-transform: uppercase; letter-spacing: 0.08em;
-      color: var(--mat-sys-on-surface-variant); margin-bottom: 6px; }
-    .detail-path { font-family: monospace; font-size: 12px; overflow-wrap: anywhere; color: var(--mat-sys-on-surface-variant); }
-    .detail-reason { margin-bottom: 4px; }
-    .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 64px 0;
-      color: var(--mat-sys-on-surface-variant);
-      mat-icon { font-size: 44px; width: 44px; height: 44px; } }
+    .rec-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .rec-title { font-family: var(--mp-font-display); font-size: 1rem; font-weight: 700; letter-spacing: -0.015em; }
+    .rec-year { font-size: 0.85rem; color: var(--mp-text-muted); }
+    .rec-meta { display: flex; gap: 6px; flex-wrap: wrap; font-size: 0.8rem; margin: 4px 0 8px; }
+    .ai-note { display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; padding: 4px 10px;
+      border-radius: 8px; background: var(--mp-good-soft); border: 1px solid var(--mp-good-border);
+      color: var(--mp-good); margin: 0 0 8px; }
+    .reason-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .reason-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem; font-weight: 500;
+      padding: 3px 9px; border-radius: 8px; background: var(--mp-surface-raised);
+      border: 1px solid var(--mp-border); color: var(--mp-text); }
+    .reason-pts { font-family: var(--mp-font-mono); font-size: 0.7rem; color: var(--mp-accent); font-weight: 600; }
+    .rec-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+    .rec-metrics { display: flex; align-items: center; gap: 8px; }
+    .rec-size { font-family: var(--mp-font-display); font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .score-badge { font-family: var(--mp-font-mono); font-size: 0.72rem; font-weight: 600;
+      padding: 2px 7px; border-radius: 7px; background: var(--mp-surface-raised);
+      color: var(--mp-text-muted); border: 1px solid var(--mp-border); }
+    .score-badge.high { background: var(--mp-warn-soft); border-color: var(--mp-warn-border); color: var(--mp-warn); }
+    .rec-actions { display: flex; gap: 0; }
+    .approve { color: var(--mp-danger); }
+    .downgrade { color: var(--mp-good); }
+    .rec-detail { border-top: 1px solid var(--mp-border); padding: 16px 20px; background: var(--mp-surface-subtle); }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1.45fr 0.85fr; gap: 22px; font-size: 0.84rem; }
+    .detail-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--mp-text-faint); margin-bottom: 8px; }
+    .detail-path { font-family: var(--mp-font-mono); font-size: 0.74rem; overflow-wrap: anywhere;
+      color: var(--mp-text-muted); padding: 2px 0; }
+    .detail-reason { margin-bottom: 5px; line-height: 1.45; }
+    .detail-kv { margin-bottom: 5px; color: var(--mp-text-muted); b { color: var(--mp-text); font-weight: 600; } }
+    .detail-more { font-size: 0.76rem; margin-top: 4px; }
     @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
     @media (max-width: 599px) {
       .rec-main { flex-wrap: wrap; }
-      .rec-side { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; }
-      .rec-actions { margin-top: 0; margin-left: auto; }
+      .rec-side { width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
     }
   `,
 })
@@ -476,9 +530,6 @@ export class RecommendationsPage implements OnInit {
   }
 
   downgrade(rec: Recommendation): void {
-    // Runs through the server-side queue: the park step can take minutes for
-    // a big remux, so the click returns immediately and progress shows in
-    // the sidenav — same as approvals.
     this.purge.enqueue([rec.id], 'downgrade');
   }
 
@@ -523,8 +574,6 @@ export class RecommendationsPage implements OnInit {
   bulk(action: 'approve' | 'dismiss' | 'protect'): void {
     if (this.bulkActing()) return;
     if (action === 'approve') {
-      // Approvals run through the server-side purge queue; progress shows in
-      // the sidenav and the batch survives closing the tab.
       const ids = [...this.selected()];
       this.selected.set(new Set());
       this.purge.enqueue(ids);
@@ -565,7 +614,6 @@ export class RecommendationsPage implements OnInit {
     });
   }
 
-  /** Reload periodically while the background advisory pass fills in notes. */
   private pollForNotes(attempt = 0): void {
     if (attempt >= 20) return;
     setTimeout(() => {
@@ -581,6 +629,6 @@ export class RecommendationsPage implements OnInit {
   }
 
   hidePoster(event: Event): void {
-    (event.target as HTMLImageElement).style.visibility = 'hidden';
+    (event.target as HTMLImageElement).style.display = 'none';
   }
 }

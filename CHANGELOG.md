@@ -10,6 +10,34 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Changed
+
+- **Full UI redesign (light & dark modes).** Refreshed the entire web app with
+  a unified storage-console design system: Plus Jakarta Sans + Inter +
+  JetBrains Mono typography, crisp bordered cards across dark obsidian-slate
+  and clean light surfaces, an always-visible Dry-run / Live Mode status pill
+  in the sidebar, a unified Recommendations filter toolbar and sticky bulk
+  action bar, poster fallback frames, compact rule-reason badges with point
+  pills, and refreshed Dashboard, Rules, Recycle Bin, Activity, Maintenance,
+  and Settings views.
+
+### Fixed
+
+- **Clearer canceled-purge status & real per-file progress.** Clicking `×` to
+  cancel a purge queue now switches the sidenav widget to an amber **"Stopping
+  queue"** state with a `Canceled` badge, hides the `×` button, and clearly
+  explains that the in-flight item is finishing so files aren't left half-moved
+  (along with how many queued items were dropped). The progress bar now also
+  reflects per-file progress within the active item (and animates
+  indeterminately for single-file moves) instead of sitting at 0%.
+
+### Notes for existing installs
+
+- Additive API response fields (`canceling` and `canceled` on
+  `GET/POST/DELETE /api/v1/recommendations/queue`); no database schema changes.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added

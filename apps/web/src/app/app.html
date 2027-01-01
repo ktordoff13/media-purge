@@ -6,27 +6,115 @@
     (openedChange)="navOpen.set($event)"
   >
     <div class="brand">
-      <img class="brand-icon" src="favicon.svg" alt="" />
-      <div>
+      <div class="brand-badge">
+        <img class="brand-icon" src="favicon.svg" alt="" />
+      </div>
+      <div class="brand-text">
         <div class="brand-name">Media Purge</div>
-        <div class="brand-tag">reclaim your storage</div>
+        <div class="brand-tag">Storage Console</div>
       </div>
     </div>
-    <mat-nav-list>
+
+    @if (dryRunState.dryRun() !== null) {
+      <a
+        class="mode-pill"
+        [class.live]="dryRunState.dryRun() === false"
+        routerLink="/settings"
+        (click)="closeNavOnMobile()"
+        [matTooltip]="dryRunState.dryRun()
+          ? 'Dry-run is ON — approvals and purges are simulated. Click to manage in Settings.'
+          : 'Live mode — approved files move to the recycle bin. Click to manage in Settings.'"
+      >
+        <span class="mode-dot"></span>
+        <span>{{ dryRunState.dryRun() ? 'Dry-run · Safe' : 'Live Mode · Armed' }}</span>
+        <mat-icon>chevron_right</mat-icon>
+      </a>
+    }
+
+    <nav class="nav-list">
       @for (item of nav; track item.path) {
-        <a mat-list-item [routerLink]="item.path" routerLinkActive="active-link" (click)="closeNavOnMobile()">
-          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
-          <span matListItemTitle>{{ item.label }}</span>
+        <a
+          class="nav-item"
+          [routerLink]="item.path"
+          routerLinkActive="active-link"
+          (click)="closeNavOnMobile()"
+        >
+          <mat-icon>{{ item.icon }}</mat-icon>
+          <span>{{ item.label }}</span>
         </a>
       }
-    </mat-nav-list>
+    </nav>
+
     <div class="spacer"></div>
+
+    @if (purge.active()) {
+      <div class="purge-progress" [class.canceling]="purge.canceling()">
+        <div class="purge-head">
+          <div class="purge-label">
+            <mat-icon inline>
+              @if (purge.canceling()) {
+                hourglass_bottom
+              } @else if (purge.current()?.action === 'downgrade') {
+                compress
+              } @else {
+                delete_sweep
+              }
+            </mat-icon>
+            @if (purge.canceling()) {
+              <span>Stopping queue</span>
+            } @else {
+              <span>
+                {{ purge.current()?.action === 'downgrade' ? 'Downgrading' : 'Purging' }}
+                {{ purge.done() + 1 <= purge.total() ? purge.done() + 1 : purge.total() }} of {{ purge.total() }}
+              </span>
+            }
+          </div>
+          @if (!purge.canceling()) {
+            <button
+              class="purge-cancel"
+              (click)="purge.cancel()"
+              matTooltip="Cancel remaining queued items — the item currently moving will finish safely"
+              aria-label="Cancel remaining queued items"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          } @else {
+            <span class="stopping-badge">Canceled</span>
+          }
+        </div>
+
+        <div class="purge-title" [matTooltip]="purge.current()?.title ?? ''">
+          {{ purge.current()?.title }}
+          @if (purge.current()?.fileProgress; as fp) {
+            @if (fp.total > 1) {
+              <span class="purge-file-progress">· file {{ fp.done }}/{{ fp.total }}</span>
+            }
+          }
+        </div>
+
+        @if (purge.canceling()) {
+          <div class="purge-why">
+            Finishing this item so files aren't left half-moved.
+            @if (purge.canceled() > 0) {
+              {{ purge.canceled() }} queued item{{ purge.canceled() === 1 ? '' : 's' }} canceled.
+            }
+          </div>
+        }
+
+        <mat-progress-bar
+          [mode]="purge.progressPercent() === null ? 'indeterminate' : 'determinate'"
+          [value]="purge.progressPercent() ?? 0"
+        />
+      </div>
+    }
+
     <div class="sidenav-footer">
-      <a class="api-docs-link" href="/api/docs" target="_blank" rel="noopener">
-        <mat-icon>api</mat-icon> API docs
+      <a class="footer-btn" href="/api/docs" target="_blank" rel="noopener">
+        <mat-icon>api</mat-icon>
+        <span>API docs</span>
       </a>
       <button
-        class="theme-toggle"
+        class="footer-btn icon-only"
         (click)="theme.cycle()"
         [matTooltip]="themeLabels[theme.mode()] + ' — click to change'"
         [attr.aria-label]="themeLabels[theme.mode()]"
@@ -34,41 +122,13 @@
         <mat-icon>{{ themeIcons[theme.mode()] }}</mat-icon>
       </button>
     </div>
-    @if (purge.active()) {
-      <div class="purge-progress">
-        <div class="purge-label">
-          <mat-icon inline>{{ purge.current()?.action === 'downgrade' ? 'compress' : 'delete_sweep' }}</mat-icon>
-          {{ purge.current()?.action === 'downgrade' ? 'Downgrading' : 'Purging' }}
-          {{ purge.done() + 1 <= purge.total() ? purge.done() + 1 : purge.total() }} of {{ purge.total() }}
-          <span class="purge-spacer"></span>
-          <button
-            class="purge-cancel"
-            (click)="purge.cancel()"
-            matTooltip="Cancel remaining approvals — the item currently moving will finish"
-            aria-label="Cancel remaining approvals"
-          >
-            <mat-icon>close</mat-icon>
-          </button>
-        </div>
-        <div class="purge-title">
-          {{ purge.current()?.title }}
-          @if (purge.current()?.fileProgress; as fp) {
-            @if (fp.total > 1) {
-              <span class="purge-file-progress">— file {{ fp.done }} of {{ fp.total }}</span>
-            }
-          }
-        </div>
-        <mat-progress-bar
-          mode="determinate"
-          [value]="purge.total() ? (purge.done() / purge.total()) * 100 : 0"
-        />
-      </div>
-    }
+
     @if (version()) {
       <div class="version" matTooltip="Image tag · build commit of what's running">{{ version() }}</div>
     }
   </mat-sidenav>
-  <mat-sidenav-content>
+
+  <mat-sidenav-content class="content-pane">
     @if (isMobile()) {
       <div class="mobile-bar">
         <button class="menu-btn" (click)="navOpen.set(true)" aria-label="Open navigation">
@@ -82,10 +142,11 @@
       <a
         class="live-banner"
         routerLink="/settings"
-        matTooltip="Dry-run is off. Approvals move real files to the recycle bin (restorable until the retention window lapses). Click to change in Settings."
+        matTooltip="Dry-run is off. Approvals move real files to the recycle bin (restorable until retention lapses). Click to change in Settings."
       >
-        <mat-icon inline>warning</mat-icon>
-        LIVE MODE — deletions are real
+        <span class="live-dot"></span>
+        <span>LIVE MODE — deletions move real files to the recycle bin</span>
+        <span class="live-cta">Settings →</span>
       </a>
     }
     <router-outlet />

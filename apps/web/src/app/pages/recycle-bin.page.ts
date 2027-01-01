@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -13,45 +13,60 @@ import { BytesPipe } from '../core/pipes';
   imports: [MatButtonModule, MatIconModule, MatTooltipModule, BytesPipe, DatePipe],
   template: `
     <div class="page">
-      <h1 class="page-title">Recycle bin</h1>
-      <p class="page-subtitle">
-        Approved deletions wait here. Restore anything you regret — files move back to their
-        original paths. After the retention window they are purged for good.
-      </p>
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Recycle bin</h1>
+          <p class="page-subtitle">
+            Approved deletions and downgrade backups wait here. Restore anything you regret — files
+            move back to their original paths. After the retention window they are purged for good.
+          </p>
+        </div>
+        @if (binnedCount() > 0) {
+          <div class="summary-pills">
+            <span class="mp-pill warn">{{ binnedCount() }} waiting</span>
+            <span class="mp-pill accent">{{ binnedBytes() | bytes }}</span>
+          </div>
+        }
+      </div>
 
       @if (!entries().length) {
-        <div class="empty">
+        <div class="mp-empty">
           <mat-icon>delete_outline</mat-icon>
-          <p>The bin is empty.</p>
+          <p>The recycle bin is empty.</p>
         </div>
       }
 
       <div class="bin-list">
         @for (entry of entries(); track entry.id) {
-          <div class="bin-card" [class.resolved]="entry.status !== 'binned'">
+          <div class="bin-card surface-card" [class.resolved]="entry.status !== 'binned'">
+            <div class="bin-icon" [class.downgrade]="entry.origin === 'downgrade'">
+              <mat-icon>{{ entry.origin === 'downgrade' ? 'compress' : 'delete_outline' }}</mat-icon>
+            </div>
             <div class="bin-body">
               <div class="bin-title-row">
                 <span class="bin-title">{{ entry.title }}</span>
                 @if (entry.origin === 'downgrade') {
-                  <span class="origin-chip" matTooltip="Original file parked during a downgrade; restoring also reverts the Radarr/Sonarr quality profile">
+                  <span class="mp-pill good" matTooltip="Original file parked during a downgrade; restoring also reverts the Radarr/Sonarr quality profile">
                     Downgrade backup
                   </span>
                 }
+                @if (entry.status === 'binned') {
+                  <span class="mp-pill" [class.danger]="daysLeft(entry) <= 3" [class.warn]="daysLeft(entry) > 3 && daysLeft(entry) <= 7">
+                    purges in {{ daysLeft(entry) }}d
+                  </span>
+                } @else {
+                  <span class="mp-pill">{{ entry.status }}</span>
+                }
               </div>
               <div class="muted bin-meta">
-                {{ entry.files.length }} file(s) · moved {{ entry.movedAt | date: 'medium' }}
-                @if (entry.status === 'binned') {
-                  · <b [class.urgent]="daysLeft(entry) <= 3">purges in {{ daysLeft(entry) }} day(s)</b>
-                } @else {
-                  · {{ entry.status }}
-                }
+                {{ entry.files.length }} file{{ entry.files.length === 1 ? '' : 's' }} · moved {{ entry.movedAt | date: 'medium' }}
               </div>
             </div>
             <div class="bin-size">{{ entry.sizeBytes | bytes }}</div>
             @if (entry.status === 'binned') {
               <div class="bin-actions">
                 <button
-                  matButton
+                  matButton="outlined"
                   [matTooltip]="entry.origin === 'downgrade'
                     ? 'Move original file(s) back and revert the Radarr/Sonarr quality profile'
                     : 'Move file(s) back to their original paths'"
@@ -70,23 +85,24 @@ import { BytesPipe } from '../core/pipes';
     </div>
   `,
   styles: `
+    .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .summary-pills { display: flex; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
     .bin-list { display: flex; flex-direction: column; gap: 10px; }
-    .bin-card { display: flex; align-items: center; gap: 16px; border-radius: 14px;
-      background: var(--mat-sys-surface-container); padding: 14px 20px; }
+    .bin-card { display: flex; align-items: center; gap: 14px; padding: 14px 18px; flex-wrap: wrap;
+      transition: border-color 140ms ease;
+      &:hover { border-color: var(--mp-border-strong); } }
     .bin-card.resolved { opacity: 0.55; }
-    .bin-body { flex: 1; min-width: 0; }
+    .bin-icon { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center;
+      justify-content: center; background: var(--mp-warn-soft); color: var(--mp-warn); flex: none;
+      &.downgrade { background: var(--mp-good-soft); color: var(--mp-good); } }
+    .bin-body { flex: 1; min-width: 200px; }
     .bin-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .bin-title { font: var(--mat-sys-title-medium); }
-    .origin-chip { font: var(--mat-sys-label-small); border: 1px solid var(--mat-sys-tertiary);
-      color: var(--mat-sys-tertiary); border-radius: 999px; padding: 1px 8px; }
-    .bin-meta { font: var(--mat-sys-body-small); margin-top: 2px; }
-    .bin-size { font: var(--mat-sys-title-medium); font-variant-numeric: tabular-nums; }
-    .bin-actions { display: flex; gap: 4px; }
-    .danger { color: var(--mat-sys-error); }
-    .urgent { color: var(--mat-sys-error); }
-    .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 64px 0;
-      color: var(--mat-sys-on-surface-variant);
-      mat-icon { font-size: 44px; width: 44px; height: 44px; } }
+    .bin-title { font-family: var(--mp-font-display); font-size: 0.98rem; font-weight: 700; }
+    .bin-meta { font-size: 0.8rem; margin-top: 3px; }
+    .bin-size { font-family: var(--mp-font-display); font-size: 0.98rem; font-weight: 700;
+      font-variant-numeric: tabular-nums; }
+    .bin-actions { display: flex; gap: 6px; align-items: center; }
+    .danger { color: var(--mp-danger); }
   `,
 })
 export class RecycleBinPage implements OnInit {
@@ -94,6 +110,12 @@ export class RecycleBinPage implements OnInit {
   private readonly snack = inject(MatSnackBar);
 
   readonly entries = signal<RecycleBinEntry[]>([]);
+  readonly binnedCount = computed(() => this.entries().filter((e) => e.status === 'binned').length);
+  readonly binnedBytes = computed(() =>
+    this.entries()
+      .filter((e) => e.status === 'binned')
+      .reduce((sum, e) => sum + Number(e.sizeBytes), 0),
+  );
 
   ngOnInit(): void {
     this.load();

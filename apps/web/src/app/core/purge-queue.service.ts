@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ApiService } from './api.service';
 import { PurgeQueueState } from './models';
@@ -17,11 +17,30 @@ export class PurgeQueueService {
   readonly total = signal(0);
   readonly done = signal(0);
   readonly failed = signal(0);
+  readonly canceling = signal(false);
+  readonly canceled = signal(0);
   readonly current = signal<PurgeQueueState['current']>(null);
   /** Rec ids queued or in flight — pages disable those rows' actions. */
   readonly pending = signal<ReadonlySet<number>>(new Set());
   /** Bumped whenever the server finishes an item so list pages reload. */
   readonly completions = signal(0);
+
+  /**
+   * Overall progress percentage incorporating per-file progress within the
+   * currently moving item. Returns null when indeterminate (e.g. a single
+   * large file moving with no file-count increments yet).
+   */
+  readonly progressPercent = computed<number | null>(() => {
+    const total = this.total();
+    if (!total) return null;
+    const fp = this.current()?.fileProgress;
+    if (fp && fp.total > 1) {
+      const frac = Math.min(1, fp.done / fp.total);
+      return Math.min(100, Math.round(((this.done() + frac) / total) * 100));
+    }
+    if (this.done() === 0) return null;
+    return Math.min(100, Math.round((this.done() / total) * 100));
+  });
 
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastState: PurgeQueueState | null = null;
@@ -47,15 +66,16 @@ export class PurgeQueueService {
 
   /** Drop the queued remainder; the item currently moving finishes. */
   cancel(): void {
+    if (this.canceling()) return;
     this.api.purgeCancel().subscribe({
       next: (s) => {
         this.apply(s);
         if (s.active) {
-          this.snack.open(
-            `Canceled remaining approvals — finishing "${s.current?.title ?? 'current item'}"`,
-            'OK',
-            { duration: 6000 },
-          );
+          const dropped = s.canceled ?? 0;
+          const tail = dropped
+            ? `${dropped} queued item(s) canceled — finishing "${s.current?.title ?? 'current item'}" safely`
+            : `No other items queued — finishing "${s.current?.title ?? 'current item'}" safely so files aren't half-moved`;
+          this.snack.open(tail, 'OK', { duration: 7000 });
         }
       },
       error: (err) =>
@@ -94,6 +114,8 @@ export class PurgeQueueService {
     this.total.set(s.total);
     this.done.set(s.done);
     this.failed.set(s.failed);
+    this.canceling.set(!!s.canceling);
+    this.canceled.set(s.canceled ?? 0);
     this.current.set(s.current);
     this.pending.set(new Set(s.pendingIds));
 
@@ -108,10 +130,12 @@ export class PurgeQueueService {
   private summary(s: PurgeQueueState): string {
     const approved = s.approved ?? (s.downgraded ? 0 : s.done - s.failed - s.dryRun);
     const downgraded = s.downgraded ?? 0;
+    const canceled = s.canceled ?? 0;
     const parts: string[] = [];
     if (s.dryRun) parts.push(`Dry run: simulated ${s.dryRun} item(s)`);
     if (approved) parts.push(`Moved ${approved} item(s) to the recycle bin`);
     if (downgraded) parts.push(`Queued downgrade for ${downgraded} item(s)`);
+    if (canceled) parts.push(`${canceled} queued canceled`);
     if (!parts.length && s.failed) parts.push(`${s.failed} item(s) failed`);
     else if (s.failed) parts.push(`${s.failed} failed`);
     return parts.join(' · ') || 'Queue finished';

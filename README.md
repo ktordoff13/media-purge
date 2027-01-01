@@ -51,7 +51,7 @@ web UI, one port, three bind mounts) that runs the same on any Docker host: unra
 TrueNAS, or a plain Linux box.
 
 Prebuilt images are published to GHCR: `:latest` tracks `main`, and each release is also
-tagged (`:0.5`, `:0.5.0` — see [CHANGELOG.md](CHANGELOG.md)). Since this app deletes files,
+tagged (`:0.6`, `:0.6.0` — see [CHANGELOG.md](CHANGELOG.md)). Since this app deletes files,
 consider pinning a version tag so upgrades are opt-in:
 
 ```bash

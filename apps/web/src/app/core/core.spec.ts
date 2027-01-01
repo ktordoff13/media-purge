@@ -5,6 +5,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ApiKeyService } from './api-key.service';
 import { apiErrorInterceptor } from './api-error.interceptor';
+import { PurgeQueueService } from './purge-queue.service';
 import { BytesPipe, TimeAgoPipe } from './pipes';
 
 describe('ApiKeyService & apiErrorInterceptor', () => {
@@ -73,5 +74,85 @@ describe('BytesPipe & TimeAgoPipe', () => {
     expect(pipe.transform(new Date())).toBe('today');
     const yesterday = new Date(Date.now() - 86_400_000);
     expect(pipe.transform(yesterday)).toBe('yesterday');
+  });
+});
+
+describe('PurgeQueueService canceling & fractional file progress', () => {
+  let controller: HttpTestingController;
+  let queue: PurgeQueueService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: MatSnackBar, useValue: { open: vi.fn() } },
+      ],
+    });
+    controller = TestBed.inject(HttpTestingController);
+    queue = TestBed.inject(PurgeQueueService);
+    // Initial constructor poll
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: false,
+      total: 0,
+      done: 0,
+      failed: 0,
+      dryRun: 0,
+      canceling: false,
+      canceled: 0,
+      current: null,
+      pendingIds: [],
+      lastError: null,
+    });
+  });
+
+  afterEach(() => {
+    controller.verify();
+  });
+
+  it('incorporates per-file progress and tracks canceling state cleanly', () => {
+    queue.enqueue([1, 2, 3]);
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: true,
+      total: 3,
+      done: 0,
+      failed: 0,
+      dryRun: 0,
+      canceling: false,
+      canceled: 0,
+      current: {
+        recommendationId: 1,
+        title: 'The Gilded Age',
+        action: 'approve',
+        fileProgress: null,
+      },
+      pendingIds: [1, 2, 3],
+      lastError: null,
+    });
+    // Single-file / not-yet-incremented progress is indeterminate (null)
+    expect(queue.progressPercent()).toBeNull();
+    expect(queue.canceling()).toBe(false);
+
+    queue.cancel();
+    controller.expectOne('/api/v1/recommendations/queue').flush({
+      active: true,
+      total: 1,
+      done: 0,
+      failed: 0,
+      dryRun: 0,
+      canceling: true,
+      canceled: 2,
+      current: {
+        recommendationId: 1,
+        title: 'The Gilded Age',
+        action: 'approve',
+        fileProgress: { done: 12, total: 21 },
+      },
+      pendingIds: [1],
+      lastError: null,
+    });
+    expect(queue.canceling()).toBe(true);
+    expect(queue.canceled()).toBe(2);
+    expect(queue.progressPercent()).toBe(57);
   });
 });

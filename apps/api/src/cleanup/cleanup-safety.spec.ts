@@ -22,6 +22,7 @@ import { RulesService } from '../rules/rules.service';
 import { SettingsService } from '../settings/settings.service';
 import { SETTINGS_DEFAULTS } from '../settings/settings.types';
 import { CleanupService } from './cleanup.service';
+import { PurgeJobsService } from './purge-jobs.service';
 import { ScanService } from '../scan/scan.service';
 
 describe('Cleanup & Scan safety invariants', () => {
@@ -268,5 +269,46 @@ describe('Cleanup & Scan safety invariants', () => {
     expect(updated!.status).toBe('failed');
     expect(updated!.error).toContain('restart');
     expect(updated!.finishedAt).not.toBeNull();
+  });
+
+  it('tracks canceling state and dropped count when queue is canceled mid-item', async () => {
+    let releaseFirst!: () => void;
+    const blockingCleanup = {
+      approve: jest.fn(
+        () =>
+          new Promise<{ dryRun: boolean; message: string }>((resolve) => {
+            releaseFirst = () => resolve({ dryRun: false, message: 'done' });
+          }),
+      ),
+    } as unknown as CleanupService;
+
+    const queue = new PurgeJobsService(
+      ds.getRepository(PurgeJob),
+      ds.getRepository(Recommendation),
+      blockingCleanup,
+    );
+    const r1 = await seedRec([join(mediaDir, 'a.mkv')]);
+    const r2 = await seedRec([join(mediaDir, 'b.mkv')]);
+
+    await queue.enqueue([r1.rec.id, r2.rec.id]);
+    // Wait until job 1 enters approve()
+    while (!releaseFirst) await new Promise((r) => setTimeout(r, 5));
+
+    const canceledState = await queue.cancel();
+    expect(canceledState.active).toBe(true);
+    expect(canceledState.canceling).toBe(true);
+    expect(canceledState.canceled).toBe(1);
+    expect(canceledState.total).toBe(1);
+
+    releaseFirst();
+    for (let i = 0; i < 100 && (await queue.state()).active; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+
+    const finalState = await queue.state();
+    expect(finalState.active).toBe(false);
+    expect(finalState.canceling).toBe(false);
+    expect(finalState.canceled).toBe(1);
+    expect(finalState.approved).toBe(1);
   });
 });

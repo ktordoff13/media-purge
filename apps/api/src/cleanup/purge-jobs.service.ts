@@ -18,6 +18,10 @@ export interface PurgeQueueState {
   dryRun: number;
   approved: number;
   downgraded: number;
+  /** True after cancel() was called while an item is still mid-move. */
+  canceling: boolean;
+  /** Number of queued jobs dropped by cancel() in the current batch. */
+  canceled: number;
   current: {
     recommendationId: number;
     title: string;
@@ -48,6 +52,8 @@ export class PurgeJobsService implements OnModuleInit {
   private dryRun = 0;
   private approved = 0;
   private downgraded = 0;
+  private canceling = false;
+  private canceled = 0;
   private lastError: string | null = null;
   private current: PurgeQueueState['current'] = null;
   private draining = false;
@@ -114,6 +120,7 @@ export class PurgeJobsService implements OnModuleInit {
         );
         if (this.draining) {
           this.total += recs.length;
+          this.canceling = false;
         } else {
           this.total = recs.length;
           this.done = 0;
@@ -121,6 +128,8 @@ export class PurgeJobsService implements OnModuleInit {
           this.dryRun = 0;
           this.approved = 0;
           this.downgraded = 0;
+          this.canceling = false;
+          this.canceled = 0;
           this.lastError = null;
           void this.drain();
         }
@@ -142,13 +151,18 @@ export class PurgeJobsService implements OnModuleInit {
         finishedAt: new Date(),
       },
     );
-    if (res.affected) {
+    const dropped = res.affected ?? 0;
+    if (dropped) {
+      this.canceled += dropped;
       // Shrink the batch so the progress bar completes at the right place.
       this.total = Math.max(
         this.done + (this.current ? 1 : 0),
-        this.total - res.affected,
+        this.total - dropped,
       );
-      this.logger.log(`Purge queue canceled: ${res.affected} job(s) dropped`);
+      this.logger.log(`Purge queue canceled: ${dropped} job(s) dropped`);
+    }
+    if (this.draining || this.current) {
+      this.canceling = true;
     }
     return this.state();
   }
@@ -158,14 +172,17 @@ export class PurgeJobsService implements OnModuleInit {
       where: { status: In(['queued', 'processing']) },
       order: { id: 'ASC' },
     });
+    const active = this.draining || pending.length > 0;
     return {
-      active: this.draining || pending.length > 0,
+      active,
       total: this.total,
       done: this.done,
       failed: this.failed,
       dryRun: this.dryRun,
       approved: this.approved,
       downgraded: this.downgraded,
+      canceling: active && this.canceling,
+      canceled: this.canceled,
       current: this.current,
       pendingIds: pending.map((j) => j.recommendationId),
       lastError: this.lastError,
@@ -238,6 +255,7 @@ export class PurgeJobsService implements OnModuleInit {
     } finally {
       this.current = null;
       this.draining = false;
+      this.canceling = false;
     }
   }
 }

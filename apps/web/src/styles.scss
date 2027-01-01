@@ -1,21 +1,79 @@
 @use '@angular/material' as mat;
 
 html {
-  // Follow the browser/OS preference; every color token becomes light-dark().
+  // Follow browser/OS preference; every color token uses light-dark().
   color-scheme: light dark;
 
   @include mat.theme((
     color: (
-      primary: mat.$violet-palette,
+      primary: mat.$blue-palette,
       tertiary: mat.$cyan-palette,
       theme-type: color-scheme,
     ),
     typography: (
-      plain-family: Roboto,
-      brand-family: Roboto,
+      plain-family: ('Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif),
+      brand-family: ('Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif),
     ),
-    density: 0,
+    density: -1,
   ));
+
+  // ── Media Purge design tokens ──────────────────────────────────────────────
+  --mp-font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --mp-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --mp-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --mp-bg: light-dark(#f5f7fb, #0b0e14);
+  --mp-sidebar: light-dark(#ffffff, #0f131c);
+  --mp-surface: light-dark(#ffffff, #141925);
+  --mp-surface-subtle: light-dark(#f8fafc, #101520);
+  --mp-surface-hover: light-dark(#f1f5f9, #1a2130);
+  --mp-surface-raised: light-dark(#eef2f7, #1c2436);
+
+  --mp-border: light-dark(rgba(15, 23, 42, 0.09), rgba(255, 255, 255, 0.08));
+  --mp-border-strong: light-dark(rgba(15, 23, 42, 0.16), rgba(255, 255, 255, 0.14));
+  --mp-shadow-sm: light-dark(0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(0, 0, 0, 0.35));
+  --mp-shadow-md: light-dark(0 6px 20px -6px rgba(15, 23, 42, 0.1), 0 10px 28px -8px rgba(0, 0, 0, 0.55));
+
+  --mp-text: light-dark(#0f172a, #f1f5f9);
+  --mp-text-muted: light-dark(#475569, #94a3b8);
+  --mp-text-faint: light-dark(#64748b, #64748b);
+
+  --mp-accent: light-dark(#4f46e5, #818cf8);
+  --mp-accent-strong: light-dark(#4338ca, #6366f1);
+  --mp-accent-soft: light-dark(rgba(79, 70, 229, 0.1), rgba(129, 140, 248, 0.15));
+  --mp-accent-border: light-dark(rgba(79, 70, 229, 0.25), rgba(129, 140, 248, 0.3));
+
+  --mp-good: light-dark(#0d9488, #2dd4bf);
+  --mp-good-soft: light-dark(rgba(13, 148, 136, 0.1), rgba(45, 212, 191, 0.14));
+  --mp-good-border: light-dark(rgba(13, 148, 136, 0.25), rgba(45, 212, 191, 0.28));
+
+  --mp-warn: light-dark(#b45309, #fbbf24);
+  --mp-warn-soft: light-dark(rgba(217, 119, 6, 0.11), rgba(251, 191, 36, 0.14));
+  --mp-warn-border: light-dark(rgba(217, 119, 6, 0.32), rgba(251, 191, 36, 0.34));
+
+  --mp-danger: light-dark(#e11d48, #fb7185);
+  --mp-danger-soft: light-dark(rgba(225, 29, 72, 0.1), rgba(251, 113, 133, 0.15));
+  --mp-danger-border: light-dark(rgba(225, 29, 72, 0.28), rgba(251, 113, 133, 0.32));
+
+  // Harmonize Angular Material surface & primary tokens with our palette.
+  --mat-sys-surface: var(--mp-bg);
+  --mat-sys-surface-container-low: var(--mp-sidebar);
+  --mat-sys-surface-container: var(--mp-surface);
+  --mat-sys-surface-container-high: var(--mp-surface-raised);
+  --mat-sys-surface-container-highest: var(--mp-surface-hover);
+  --mat-sys-on-surface: var(--mp-text);
+  --mat-sys-on-surface-variant: var(--mp-text-muted);
+  --mat-sys-outline-variant: var(--mp-border);
+  --mat-sys-primary: var(--mp-accent);
+  --mat-sys-on-primary: light-dark(#ffffff, #0b0e14);
+  --mat-sys-tertiary: var(--mp-good);
+  --mat-sys-error: var(--mp-danger);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
@@ -25,88 +83,274 @@ body {
 }
 
 body {
-  font-family: Roboto, 'Helvetica Neue', sans-serif;
-  background: var(--mat-sys-surface);
-  color: var(--mat-sys-on-surface);
+  font-family: var(--mp-font-sans);
+  background: var(--mp-bg);
+  color: var(--mp-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--mp-border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* ── Page layout primitives ───────────────────────────────────────────────── */
+
 .page {
-  padding: 24px;
-  max-width: 1400px;
+  padding: 28px 32px 48px;
+  max-width: 1360px;
   margin: 0 auto;
 
   @media (max-width: 899px) {
-    padding: 16px 12px;
+    padding: 18px 14px 36px;
   }
 }
 
 .page-title {
-  font: var(--mat-sys-headline-small);
-  margin: 0 0 4px;
+  font-family: var(--mp-font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  margin: 0 0 6px;
+  color: var(--mp-text);
 }
 
 .page-subtitle {
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--mp-text-muted);
   margin: 0 0 24px;
-  font: var(--mat-sys-body-medium);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  max-width: 780px;
 }
 
 .muted {
-  color: var(--mat-sys-on-surface-variant);
+  color: var(--mp-text-muted);
 }
 
 .spacer {
   flex: 1;
 }
 
-/* Slide toggles: Material only puts 4px between the switch and its label,
-   which reads as glued together next to the wide M3 track. */
+.surface-card {
+  border-radius: 16px;
+  background: var(--mp-surface);
+  border: 1px solid var(--mp-border);
+  box-shadow: var(--mp-shadow-sm);
+}
+
+/* Slide toggles: generous breathing room next to the track */
 mat-slide-toggle .mat-internal-form-field > label {
   padding-left: 12px;
 }
-
 [dir='rtl'] mat-slide-toggle .mat-internal-form-field > label {
   padding-left: 0;
   padding-right: 12px;
 }
 
-/* Reusable stat tile row used on dashboard + maintenance */
+/* Slightly crisper Material buttons & form fields */
+.mat-mdc-outlined-button,
+.mat-mdc-unelevated-button,
+.mat-mdc-button {
+  border-radius: 10px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.005em !important;
+}
+
+.mdc-text-field--outlined {
+  --mdc-outlined-text-field-container-shape: 10px;
+}
+
+/* ── Reusable KPI stat grid ───────────────────────────────────────────────── */
+
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: 14px;
+  margin-bottom: 28px;
 }
 
 .stat-tile {
+  position: relative;
   border-radius: 16px;
-  padding: 20px;
-  background: var(--mat-sys-surface-container);
+  padding: 18px 20px;
+  background: var(--mp-surface);
+  border: 1px solid var(--mp-border);
+  box-shadow: var(--mp-shadow-sm);
+  overflow: hidden;
+  transition: border-color 140ms ease, transform 140ms ease;
+
+  &:hover {
+    border-color: var(--mp-border-strong);
+  }
+
+  .stat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
 
   .stat-label {
-    font: var(--mat-sys-label-medium);
-    color: var(--mat-sys-on-surface-variant);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--mp-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.08em;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .stat-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--mp-surface-raised);
+    color: var(--mp-text-muted);
+    flex: none;
+
+    mat-icon {
+      font-size: 17px;
+      width: 17px;
+      height: 17px;
+    }
   }
 
   .stat-value {
-    font: var(--mat-sys-headline-medium);
-    margin-top: 6px;
+    font-family: var(--mp-font-display);
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin-top: 10px;
     font-variant-numeric: tabular-nums;
   }
 
   .stat-hint {
-    font: var(--mat-sys-body-small);
-    color: var(--mat-sys-on-surface-variant);
-    margin-top: 4px;
+    font-size: 0.8rem;
+    color: var(--mp-text-muted);
+    margin-top: 6px;
+    line-height: 1.4;
   }
 
-  &.accent .stat-value {
-    color: var(--mat-sys-primary);
+  &.accent {
+    border-color: var(--mp-accent-border);
+    background: linear-gradient(180deg, var(--mp-accent-soft) 0%, var(--mp-surface) 60%);
+
+    .stat-value {
+      color: var(--mp-accent);
+    }
+    .stat-icon {
+      background: var(--mp-accent-soft);
+      color: var(--mp-accent);
+    }
   }
 
-  &.good .stat-value {
-    color: var(--mat-sys-tertiary);
+  &.good {
+    border-color: var(--mp-good-border);
+    background: linear-gradient(180deg, var(--mp-good-soft) 0%, var(--mp-surface) 60%);
+
+    .stat-value {
+      color: var(--mp-good);
+    }
+    .stat-icon {
+      background: var(--mp-good-soft);
+      color: var(--mp-good);
+    }
+  }
+
+  &.warn {
+    border-color: var(--mp-warn-border);
+
+    .stat-icon {
+      background: var(--mp-warn-soft);
+      color: var(--mp-warn);
+    }
+  }
+}
+
+/* ── Shared pills & empty states ──────────────────────────────────────────── */
+
+.mp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--mp-border-strong);
+  background: var(--mp-surface-subtle);
+  color: var(--mp-text-muted);
+  white-space: nowrap;
+
+  mat-icon {
+    font-size: 13px;
+    width: 13px;
+    height: 13px;
+  }
+
+  &.accent {
+    border-color: var(--mp-accent-border);
+    background: var(--mp-accent-soft);
+    color: var(--mp-accent);
+  }
+  &.good {
+    border-color: var(--mp-good-border);
+    background: var(--mp-good-soft);
+    color: var(--mp-good);
+  }
+  &.warn {
+    border-color: var(--mp-warn-border);
+    background: var(--mp-warn-soft);
+    color: var(--mp-warn);
+  }
+  &.danger {
+    border-color: var(--mp-danger-border);
+    background: var(--mp-danger-soft);
+    color: var(--mp-danger);
+  }
+}
+
+.mp-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 64px 24px;
+  border-radius: 16px;
+  background: var(--mp-surface);
+  border: 1px dashed var(--mp-border-strong);
+  color: var(--mp-text-muted);
+  text-align: center;
+
+  mat-icon {
+    font-size: 40px;
+    width: 40px;
+    height: 40px;
+    opacity: 0.7;
+  }
+
+  p {
+    margin: 0;
+    max-width: 420px;
+    line-height: 1.5;
   }
 }
