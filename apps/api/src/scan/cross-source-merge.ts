@@ -34,7 +34,9 @@ interface ItemGroup {
   sourceIds: Set<number>;
   members: ScannedRemoteItem[];
   translatedPaths: Set<string>;
+  pathSuffixes: Set<string>;
   extKeys: Set<string>;
+  titleYears: Set<string>;
 }
 
 /**
@@ -43,10 +45,11 @@ interface ItemGroup {
  * server and the same files are not double-counted or recommended twice.
  *
  * Matching never merges two items from the same source. Across different
- * sources, items match first by overlapping translated file paths (exact
- * physical match, handling multi-library 4K/1080p setups) and second by shared
- * external IDs (type + TMDB/TVDB/IMDB), preferring matching library name or
- * closest size when a source holds more than one copy.
+ * sources, items match in order of confidence:
+ *   1. Exact translated file path overlap (handles multi-library 4K/1080p)
+ *   2. Relative media file path suffix (handles unmapped container prefixes)
+ *   3. Shared external IDs (type + TMDB/TVDB/IMDB)
+ *   4. Normalized title + exact year (when external IDs do not conflict)
  */
 export function mergeCrossSourceItems(
   scanned: ScannedRemoteItem[],
@@ -66,12 +69,16 @@ export function mergeCrossSourceItems(
 
   const groups: ItemGroup[] = [];
   const byPath = new Map<string, ItemGroup[]>();
+  const byPathSuffix = new Map<string, ItemGroup[]>();
   const byExt = new Map<string, ItemGroup[]>();
+  const byTitleYear = new Map<string, ItemGroup[]>();
 
   const registerGroup = (group: ItemGroup) => {
     groups.push(group);
     for (const p of group.translatedPaths) pushIndex(byPath, p, group);
+    for (const p of group.pathSuffixes) pushIndex(byPathSuffix, p, group);
     for (const k of group.extKeys) pushIndex(byExt, k, group);
+    for (const k of group.titleYears) pushIndex(byTitleYear, k, group);
   };
 
   for (const entry of scanned) {
@@ -80,21 +87,45 @@ export function mergeCrossSourceItems(
         .map((p) => normalizePath(translatePath(p)))
         .filter(Boolean),
     );
+    const pathSuffixes = pathSuffixKeys(entry.item.type, entry.item.filePaths);
     const extKeys = externalIdKeys(entry.item.type, entry.item.externalIds);
+    const titleYears = titleYearKeys(
+      entry.item.type,
+      entry.item.title,
+      entry.item.year,
+    );
 
     // 1. Prefer an exact physical file overlap on another source.
     let target = findBestGroup(
       collectCandidates(byPath, paths),
       entry,
-      /* requireSameType */ true,
+      /* rejectConflictingIds */ false,
     );
 
-    // 2. Fall back to shared external IDs (handles unmapped paths / slight differences).
+    // 2. Relative file path suffix (same folder/filename under different mounts).
+    if (!target) {
+      target = findBestGroup(
+        collectCandidates(byPathSuffix, pathSuffixes),
+        entry,
+        /* rejectConflictingIds */ true,
+      );
+    }
+
+    // 3. Shared external IDs (TMDB / TVDB / IMDB).
     if (!target) {
       target = findBestGroup(
         collectCandidates(byExt, extKeys),
         entry,
-        /* requireSameType */ true,
+        /* rejectConflictingIds */ false,
+      );
+    }
+
+    // 4. Normalized title + exact year (handles missing/disjoint external IDs).
+    if (!target) {
+      target = findBestGroup(
+        collectCandidates(byTitleYear, titleYears),
+        entry,
+        /* rejectConflictingIds */ true,
       );
     }
 
@@ -107,10 +138,22 @@ export function mergeCrossSourceItems(
           pushIndex(byPath, p, target);
         }
       }
+      for (const p of pathSuffixes) {
+        if (!target.pathSuffixes.has(p)) {
+          target.pathSuffixes.add(p);
+          pushIndex(byPathSuffix, p, target);
+        }
+      }
       for (const k of extKeys) {
         if (!target.extKeys.has(k)) {
           target.extKeys.add(k);
           pushIndex(byExt, k, target);
+        }
+      }
+      for (const k of titleYears) {
+        if (!target.titleYears.has(k)) {
+          target.titleYears.add(k);
+          pushIndex(byTitleYear, k, target);
         }
       }
     } else {
@@ -118,7 +161,9 @@ export function mergeCrossSourceItems(
         sourceIds: new Set([entry.source.id]),
         members: [entry],
         translatedPaths: paths,
+        pathSuffixes,
         extKeys,
+        titleYears,
       });
     }
   }
@@ -263,14 +308,17 @@ function combineGroup(members: ScannedRemoteItem[]): MergedRemoteItem {
 function findBestGroup(
   candidates: Set<ItemGroup>,
   entry: ScannedRemoteItem,
-  requireSameType: boolean,
+  rejectConflictingIds: boolean,
 ): ItemGroup | null {
   let best: ItemGroup | null = null;
   let bestScore = -Infinity;
   for (const group of candidates) {
     if (group.sourceIds.has(entry.source.id)) continue;
     const head = group.members[0].item;
-    if (requireSameType && head.type !== entry.item.type) continue;
+    if (head.type !== entry.item.type) continue;
+    if (rejectConflictingIds && hasConflictingExternalIds(group, entry)) {
+      continue;
+    }
 
     let score = 0;
     if (
@@ -289,6 +337,78 @@ function findBestGroup(
     }
   }
   return best;
+}
+
+function hasConflictingExternalIds(
+  group: ItemGroup,
+  entry: ScannedRemoteItem,
+): boolean {
+  const incoming = entry.item.externalIds;
+  if (!incoming) return false;
+  for (const kind of ['imdb', 'tmdb', 'tvdb'] as const) {
+    const val = incoming[kind]?.trim().toLowerCase();
+    if (!val) continue;
+    for (const member of group.members) {
+      const other = member.item.externalIds?.[kind]?.trim().toLowerCase();
+      if (other && other !== val) return true;
+    }
+  }
+  return false;
+}
+
+const SEASON_DIR_RE = /^(?:season|series|s)\s*\d+$|^specials$/i;
+const GENERIC_BASENAME_RE =
+  /^(?:movie|video|film|index|episode\s*\d+|s\d+e\d+)$/i;
+
+function pathSuffixKeys(type: string, filePaths: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const raw of filePaths) {
+    const parts = normalizePath(raw)
+      .split('/')
+      .filter(Boolean)
+      .map((s) => s.toLowerCase());
+    if (parts.length < 2) continue;
+    const file = parts[parts.length - 1];
+    const parent = parts[parts.length - 2];
+    if (type === 'show' && SEASON_DIR_RE.test(parent)) {
+      if (parts.length >= 3) {
+        out.add(`show:${parts.slice(-3).join('/')}`);
+      }
+      continue;
+    }
+    const stem = file.replace(/\.[^.]+$/, '');
+    if (GENERIC_BASENAME_RE.test(stem) && parts.length < 3) continue;
+    out.add(`${type}:${parts.slice(-2).join('/')}`);
+  }
+  return out;
+}
+
+function titleYearKeys(
+  type: string,
+  title: string,
+  year: number | null,
+): Set<string> {
+  const out = new Set<string>();
+  if (year == null) return out;
+  const clean = normalizeTitle(title);
+  if (clean.length >= 2) out.add(`${type}:${clean}:${year}`);
+  // Handle trailing disambiguators like "Shameless (US)" or "Doctor Who (2005)".
+  const stripped = title.replace(/\s*\((?:[A-Z]{2,3}|\d{4})\)\s*$/i, '');
+  if (stripped !== title) {
+    const cleanStripped = normalizeTitle(stripped);
+    if (cleanStripped.length >= 2) out.add(`${type}:${cleanStripped}:${year}`);
+  }
+  return out;
+}
+
+function normalizeTitle(title: string): string {
+  return title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 function collectCandidates(

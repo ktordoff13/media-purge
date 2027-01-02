@@ -1,4 +1,4 @@
-import { aggregatePlexHistory } from './plex.provider';
+import { aggregatePlexHistory, mapPlexGuids } from './plex.provider';
 
 describe('aggregatePlexHistory', () => {
   it('counts plays per item and tracks the most recent play across users', () => {
@@ -45,5 +45,28 @@ describe('aggregatePlexHistory', () => {
     expect(agg.byItem.size).toBe(0);
     expect(agg.byShow.size).toBe(0);
     expect(agg.watchedEpisodeKeys.size).toBe(0);
+  });
+});
+
+describe('mapPlexGuids', () => {
+  it('parses modern and legacy agent GUIDs and strips query strings', () => {
+    expect(
+      mapPlexGuids([
+        { id: 'imdb://tt0133093' },
+        { id: 'tmdb://603?lang=en' },
+        { id: 'tvdb://161511/1/2?lang=en' },
+      ]),
+    ).toEqual({ imdb: 'tt0133093', tmdb: '603', tvdb: '161511' });
+
+    expect(
+      mapPlexGuids(undefined, 'com.plexapp.agents.thetvdb://161511?lang=en'),
+    ).toEqual({ tvdb: '161511' });
+
+    expect(
+      mapPlexGuids([
+        { id: 'com.plexapp.agents.themoviedb://603?lang=en' },
+        { id: 'com.plexapp.agents.imdb://tt0133093?lang=en' },
+      ]),
+    ).toEqual({ tmdb: '603', imdb: 'tt0133093' });
   });
 });

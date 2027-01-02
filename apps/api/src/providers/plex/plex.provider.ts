@@ -27,6 +27,7 @@ interface PlexTag {
 }
 interface PlexMetadata {
   ratingKey: string;
+  guid?: string;
   title: string;
   year?: number;
   type: string;
@@ -293,7 +294,7 @@ export class PlexProvider implements MediaServerProvider {
         sizeBytes,
         resolution,
         versionCount: 1,
-        externalIds: mapGuids(show.Guid),
+        externalIds: mapPlexGuids(show.Guid, show.guid),
         labels: (show.Label ?? [])
           .map((l) => l.tag)
           .filter((t): t is string => !!t),
@@ -346,7 +347,7 @@ export class PlexProvider implements MediaServerProvider {
       sizeBytes: parts.reduce((sum, p) => sum + (p.size ?? 0), 0),
       resolution,
       versionCount: media.length || 1,
-      externalIds: mapGuids(m.Guid),
+      externalIds: mapPlexGuids(m.Guid, m.guid),
       labels: (m.Label ?? []).map((l) => l.tag).filter((t): t is string => !!t),
       seriesStatus: null,
       episodeCount: null,
@@ -435,13 +436,38 @@ function normalizeResolution(res: string | undefined): string | null {
   return 'sd';
 }
 
-function mapGuids(guids: PlexGuid[] | undefined): ExternalIds {
+export function mapPlexGuids(
+  guids: PlexGuid[] | undefined,
+  fallbackGuid?: string,
+): ExternalIds {
   const ids: ExternalIds = {};
-  for (const g of guids ?? []) {
-    const [scheme, value] = (g.id ?? '').split('://');
-    if (scheme === 'imdb') ids.imdb = value;
-    if (scheme === 'tmdb') ids.tmdb = value;
-    if (scheme === 'tvdb') ids.tvdb = value;
+  const raw = [
+    ...(guids ?? []).map((g) => g.id ?? ''),
+    ...(fallbackGuid ? [fallbackGuid] : []),
+  ];
+  for (const entry of raw) {
+    const idx = entry.indexOf('://');
+    if (idx === -1) continue;
+    const scheme = entry.slice(0, idx).toLowerCase();
+    // Strip query strings (?lang=en) and trailing path segments (/1/2).
+    const value = entry
+      .slice(idx + 3)
+      .split(/[?/#]/)[0]
+      ?.trim();
+    if (!value) continue;
+    if ((scheme === 'imdb' || scheme.endsWith('.imdb')) && !ids.imdb) {
+      ids.imdb = value;
+    } else if (
+      (scheme === 'tmdb' || scheme.endsWith('.themoviedb')) &&
+      !ids.tmdb
+    ) {
+      ids.tmdb = value;
+    } else if (
+      (scheme === 'tvdb' || scheme.endsWith('.thetvdb')) &&
+      !ids.tvdb
+    ) {
+      ids.tvdb = value;
+    }
   }
   return ids;
 }

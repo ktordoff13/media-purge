@@ -250,6 +250,129 @@ describe('mergeCrossSourceItems', () => {
     expect(lib1080.item.playCount).toBe(3);
     expect(lib4k.item.playCount).toBe(1);
   });
+
+  it('matches items under different mount prefixes via relative path suffix without colliding generic season folders', () => {
+    const plexShowA = makeItem({
+      type: 'show',
+      providerItemId: 'p-a',
+      title: 'Show A',
+      year: null,
+      externalIds: {},
+      filePaths: ['/data/tvshows/Show A/Season 01/S01E01.mkv'],
+      playCount: 1,
+    });
+    const jfShowA = makeItem({
+      type: 'show',
+      providerItemId: 'j-a',
+      title: 'Show A',
+      year: null,
+      externalIds: {},
+      filePaths: ['/media/shows/Show A/Season 01/S01E01.mkv'],
+      playCount: 2,
+    });
+    const jfShowB = makeItem({
+      type: 'show',
+      providerItemId: 'j-b',
+      title: 'Show B',
+      year: null,
+      externalIds: {},
+      filePaths: ['/media/shows/Show B/Season 01/S01E01.mkv'],
+      playCount: 0,
+    });
+
+    const res = mergeCrossSourceItems(
+      [
+        { source: plexSource, item: plexShowA },
+        { source: jellyfinSource, item: jfShowA },
+        { source: jellyfinSource, item: jfShowB },
+      ],
+      (p) => p,
+    );
+
+    expect(res.mergedCount).toBe(1);
+    expect(res.items).toHaveLength(2);
+    const mergedA = res.items.find((i) => i.item.title === 'Show A')!;
+    expect(mergedA.item.playCount).toBe(3);
+    expect(mergedA.mergedSources).toHaveLength(2);
+  });
+
+  it('falls back to normalized title + exact year when external IDs are disjoint, while rejecting conflicting IDs or different years', () => {
+    const plexShameless = makeItem({
+      type: 'show',
+      providerItemId: 'p-sh',
+      title: 'Shameless (US)',
+      year: 2011,
+      externalIds: { tmdb: '34307' },
+      filePaths: ['/data/tv/shameless/s01e01.mkv'],
+      playCount: 4,
+    });
+    const jfShameless = makeItem({
+      type: 'show',
+      providerItemId: 'j-sh',
+      title: 'Shameless',
+      year: 2011,
+      externalIds: { tvdb: '161511' },
+      filePaths: [],
+      sizeBytes: 0,
+      playCount: 2,
+    });
+    // Same title, different year -> must NOT merge.
+    const plexHocUs = makeItem({
+      type: 'show',
+      providerItemId: 'p-hoc-us',
+      title: 'House of Cards',
+      year: 2013,
+      externalIds: { tvdb: '262980' },
+      filePaths: ['/data/tv/hoc-us/s01e01.mkv'],
+    });
+    const jfHocUk = makeItem({
+      type: 'show',
+      providerItemId: 'j-hoc-uk',
+      title: 'House of Cards',
+      year: 1990,
+      externalIds: { tvdb: '79861' },
+      filePaths: ['/media/shows/hoc-uk/s01e01.mkv'],
+    });
+    // Same title + year, but conflicting TVDB ID -> must NOT merge.
+    const plexConflict = makeItem({
+      type: 'show',
+      providerItemId: 'p-c1',
+      title: 'Duplicate Name',
+      year: 2020,
+      externalIds: { tvdb: '111' },
+      filePaths: ['/data/tv/dup1/ep.mkv'],
+    });
+    const jfConflict = makeItem({
+      type: 'show',
+      providerItemId: 'j-c2',
+      title: 'Duplicate Name',
+      year: 2020,
+      externalIds: { tvdb: '222' },
+      filePaths: ['/media/shows/dup2/ep.mkv'],
+    });
+
+    const res = mergeCrossSourceItems(
+      [
+        { source: plexSource, item: plexShameless },
+        { source: jellyfinSource, item: jfShameless },
+        { source: plexSource, item: plexHocUs },
+        { source: jellyfinSource, item: jfHocUk },
+        { source: plexSource, item: plexConflict },
+        { source: jellyfinSource, item: jfConflict },
+      ],
+      (p) => p,
+    );
+
+    expect(res.mergedCount).toBe(1);
+    expect(res.items).toHaveLength(5);
+    const shameless = res.items.find((i) => i.item.title === 'Shameless (US)')!;
+    expect(shameless.item.playCount).toBe(6);
+    expect(shameless.item.externalIds).toEqual({
+      tmdb: '34307',
+      tvdb: '161511',
+    });
+    expect(shameless.mergedSources).toHaveLength(2);
+  });
 });
 
 describe('ScanService cross-source aggregation integration', () => {
@@ -356,6 +479,22 @@ describe('ScanService cross-source aggregation integration', () => {
         sizeBytes: 10 * GB,
         labels: ['keep'],
         filePaths: ['/media/keep.mkv'],
+      }),
+      // Empty 0 B ghost folder left behind in Jellyfin only → must be skipped
+      // and never recommended for deletion.
+      makeItem({
+        providerItemId: 'j-empty-ghost',
+        type: 'show',
+        libraryName: 'Shows',
+        title: 'Empty Ghost Show',
+        year: 2016,
+        externalIds: { tvdb: '999999' },
+        addedAt: twoYearsAgo,
+        playCount: 0,
+        lastPlayedAt: null,
+        sizeBytes: 0,
+        resolution: null,
+        filePaths: [],
       }),
     ];
 

@@ -142,7 +142,23 @@ export class ScanService implements OnModuleInit {
       );
     }
 
-    const rows = merged.map((m) => this.toEntity(m.item, scan.id, m.sourceId));
+    // Drop empty ghost entries with no media files and 0 bytes (e.g. leftover
+    // empty show folders that Jellyfin still indexes after episodes are gone).
+    // Filtering happens *after* cross-source merging so any watch history on a
+    // 0-file entry still folds into its populated twin on another server first.
+    const populated = merged.filter(
+      (m) => m.item.filePaths.length > 0 || m.item.sizeBytes > 0,
+    );
+    const emptyCount = merged.length - populated.length;
+    if (emptyCount > 0) {
+      this.logger.log(
+        `Scan #${scan.id}: skipped ${emptyCount} empty item(s) with no media files (0 B)`,
+      );
+    }
+
+    const rows = populated.map((m) =>
+      this.toEntity(m.item, scan.id, m.sourceId),
+    );
     for (let i = 0; i < rows.length; i += 200) {
       await this.items.save(rows.slice(i, i + 200));
     }
@@ -417,6 +433,8 @@ export class ScanService implements OnModuleInit {
     const now = new Date();
     const toSave: Recommendation[] = [];
     for (const item of items) {
+      // Never suggest deleting an item with no files or 0 bytes to reclaim.
+      if (item.filePaths.length === 0 || Number(item.sizeBytes) <= 0) continue;
       const keys = this.itemKeys(item);
       if (
         keys.some(

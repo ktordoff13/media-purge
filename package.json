@@ -1,6 +1,6 @@
 {
   "name": "media-purge",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "description": "Rule-based media cleanup utility for Plex on unraid — scan, recommend, and safely reclaim storage.",
   "license": "MIT",

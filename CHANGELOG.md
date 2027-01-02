@@ -10,6 +10,22 @@ tags; `:latest` tracks the `main` branch.
 
 ## [Unreleased]
 
+## [0.7.2] - 2027-01-02
+
+### Fixed
+
+- **Empty `0 B` ghost shows are no longer recommended.** When episodes are
+  removed from disk but an empty folder (or `.nfo` / poster) remains, Jellyfin
+  still lists the `Series` with `0 B` and no files while Plex drops it. Scans
+  now exclude virtual/missing Jellyfin episode placeholders and filter out
+  empty `0 B` / 0-file ghost items after cross-source merging so they never
+  clutter Recommendations or Library Footprint.
+- **More reliable Plex + Jellyfin cross-source merging.** Cross-source matching
+  now parses legacy Plex agent GUIDs and `?lang=...` query suffixes, matches
+  identical files across different container mount prefixes by relative media
+  path suffix, and falls back to normalized title + exact year (when external
+  IDs do not conflict) so watch history combines reliably across both servers.
+
 ## [0.7.1] - 2027-01-01
 
 ### Fixed

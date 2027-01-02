@@ -46,6 +46,8 @@ interface JfItem {
   Status?: string;
   RecursiveItemCount?: number;
   SeriesId?: string;
+  LocationType?: string;
+  IsVirtualItem?: boolean;
   MediaSources?: JfMediaSource[];
   ImageTags?: Record<string, string>;
   UserData?: JfUserData;
@@ -276,6 +278,7 @@ export class JellyfinProvider implements MediaServerProvider {
       ParentId: library.id,
       IncludeItemTypes: 'Episode',
       Recursive: 'true',
+      IsMissing: 'false',
       Fields: 'Path,MediaSources,DateCreated',
     });
     interface SeriesFiles {
@@ -287,7 +290,8 @@ export class JellyfinProvider implements MediaServerProvider {
     }
     const files = new Map<string, SeriesFiles>();
     for (const ep of episodes) {
-      if (!ep.SeriesId) continue;
+      if (!ep.SeriesId || ep.IsVirtualItem || ep.LocationType === 'Virtual')
+        continue;
       let f = files.get(ep.SeriesId);
       if (!f) {
         f = {
@@ -300,8 +304,12 @@ export class JellyfinProvider implements MediaServerProvider {
         files.set(ep.SeriesId, f);
       }
       f.episodeCount += 1;
+      let addedPath = false;
       for (const ms of ep.MediaSources ?? []) {
-        if (ms.Path) f.filePaths.push(ms.Path);
+        if (ms.Path) {
+          f.filePaths.push(ms.Path);
+          addedPath = true;
+        }
         f.sizeBytes += ms.Size ?? 0;
         const video = (ms.MediaStreams ?? []).find((st) => st.Type === 'Video');
         f.resolution = bestResolution(
@@ -309,6 +317,7 @@ export class JellyfinProvider implements MediaServerProvider {
           resolutionFromHeight(video?.Height),
         );
       }
+      if (!addedPath && ep.Path) f.filePaths.push(ep.Path);
       const added = isoToDate(ep.DateCreated);
       if (added && (!f.lastEpisodeAddedAt || added > f.lastEpisodeAddedAt)) {
         f.lastEpisodeAddedAt = added;
@@ -324,6 +333,7 @@ export class JellyfinProvider implements MediaServerProvider {
         ParentId: library.id,
         IncludeItemTypes: 'Episode',
         Recursive: 'true',
+        IsMissing: 'false',
       });
       for (const ep of eps) {
         if (!ep.SeriesId || !ep.UserData) continue;
